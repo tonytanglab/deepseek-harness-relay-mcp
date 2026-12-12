@@ -137,9 +137,9 @@ export interface HarnessGatewayProvider {
   describeHost(): Promise<Record<string, unknown>>
   listWorkspaces(): Promise<WorkspaceCatalog>
   createWorkspace(path: string): Promise<WorkspaceView>
-  listSessions(): Promise<SessionSummary[]>
+  listSessions(signal?: AbortSignal): Promise<SessionSummary[]>
   createSession(request: SessionCreateRequest): Promise<SessionCreateResult>
-  readHistory(request: HistoryRequest): Promise<HistoryPage>
+  readHistory(request: HistoryRequest, signal?: AbortSignal): Promise<HistoryPage>
   describeSettings(): Promise<SettingsDescription>
   selectSessionModel(sessionId: string, selection: ModelSelection): Promise<ModelSelection>
   replaceSettings(namespace: string, section: Record<string, unknown>, expectedRevision: number): Promise<void>

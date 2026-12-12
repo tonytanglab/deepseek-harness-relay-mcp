@@ -68,7 +68,8 @@ Harness Relay MCP 是独立的第三方项目，并非由 DeepSeek AI 开发、�
 ## 运行要求
 
 - Node.js `^22.19` 或 `>=24`。
-- 内部模式需要 Harness `web` profile 和 `127.0.0.1` 绑定。Relay 0.2.20 已验证 Harness `0.2.2-rc.5`（npm `latest`），并保留 `0.2.1-alpha.5` 的兼容声明。`0.2.3-alpha.1` 的 npm 包存在 Cordis 导出缺失，Relay 在该预览版上使用同一发布标签的源码构建产物通过了兼容验证。这两个新版 Harness 需要 Node.js `>=24.9.0`。更新内嵌 bundle 和客户端代理后，重启 Harness Web Host。
+- 内嵌模式使用绑定到 `127.0.0.1` 的 Harness Web 或 Desktop 宿主。Relay 0.2.20 已验证 Harness `0.2.2-rc.5`，并保留 `0.2.1-alpha.5` 的兼容声明。`0.2.3-alpha.1` 的 npm 包存在 Cordis 导出缺失，该版本的验证使用了对应标签的源码构建产物。`0.2.2-rc.5` 和 `0.2.3-alpha.1` 需要 Node.js `>=24.9.0`。
+- Harness `0.2.3-alpha.4` 需要 Node.js `^24.22.3 || >=26.13.1`，模型目录已迁移到 `models/catalog`。本分支仅在宿主缺少该入口时回退到 `session/modelCatalog`。若 `doctor` 显示已连接但 `list_capabilities` 报旧入口不可用，请更新实际连接的宿主中的 Relay，待任务结束后重启该宿主，再用 `list_capabilities` 核对模型列表、默认模型和预设。
 - 独立兼容模式要求已在本机回环 HTTP 地址运行的 DeepSeek Harness Web Host。
 - 目标工作区必须已在 Harness 中登记，或属于明确配置的允许根目录。
 
@@ -426,13 +427,19 @@ running ── status/wait/steer/cancel ──> succeeded | incomplete | failed 
 | `status_run` | 已弃用的兼容别名；请迁移到 `get_run`，计划在 0.3.0 删除。 |
 | `open_run` | 打开原生 Harness Web 会话链接。 |
 | `wait_run` | 最长等待 30 秒以获取运行进展。超时只是切片；若 `hostPollContract.hostMustCallWaitRunAgain` 为 true，必须立刻再调 `wait_run`。运行仍为 running 时不得结束宿主回合。 |
-| `list_runs` | 对账并列出已持久化运行。 |
+| `list_runs` | 按开始时间倒序分页列出任务摘要。用 `get_run` 读取完整结果。 |
 | `get_operation` | 读取一条持久化的 start、reply、steer 或 cancel 幂等操作。 |
 | `reconcile_operation` | 根据 Harness 持久事件解析不确定操作，且不重复提交请求。 |
 | `reconcile_permissions` | 重试恢复已过期或中断的 Harness 原生权限租约。 |
 | `reply_run` | 在已完成会话中创建新的受跟踪运行。 |
 | `cancel_run` | 请求 Harness 原生取消。 |
 | `read_notifications` | 从指定游标开始重放当前进程的有界通知投影。 |
+
+### 查找历史任务
+
+从 Relay 0.2.21 开始，`list_runs` 的 `runs` 数组返回摘要，每页默认 20 条。可用 `limit` 指定 1 到 50 条，用 `serviceId` 限定服务。设置 `activeOnly: true` 可筛选运行中、状态未知或需要处理的任务。Relay 先选取当前页并统计 `total`，再刷新状态，因此刚结束的任务可能在本页显示为已完成。
+
+保持筛选条件不变，将 `nextCursor` 作为下一次的 `cursor`，直到 `nextCursor` 为 `null`。同一页的宿主读取共用最多 3 秒。`staleRunIds` 中的任务只显示上次已知状态。用 `get_run` 核实单个任务的最新状态并读取正文，用 `wait_run` 持续监督，用 `list_run_interactions` 查看待确认请求。
 
 ## 客户端配置与监控投影
 

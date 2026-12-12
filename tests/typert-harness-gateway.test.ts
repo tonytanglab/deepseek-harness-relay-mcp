@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
+import { resolveConfig } from '../src/config.js'
 import {
   createTypertHarnessGateway,
   HostRpcError,
@@ -7,6 +11,7 @@ import {
   type TypertPeerScope,
 } from '../src/harness-gateway/index.js'
 import { PermissionGatewayFacade, type PermissionProvider } from '../src/permission-gateway/index.js'
+import { RelayFacade } from '../src/relay-broker/index.js'
 
 const peer: TypertPeerScope = {
   id: 'relay-test-peer', ctx: {}, principal: { kind: 'owner' },
@@ -36,6 +41,78 @@ test('Typert adapter consumes Workspace and Session baselines from Harness 0.1.2
   assert.equal(typert.streamCalls[0]?.peer, peer)
 })
 
+test('listCapabilities preserves the Host default, reasoning options, provider failures and presets', async t => {
+  const stateDir = await mkdtemp(join(tmpdir(), 'relay-typert-catalog-'))
+  t.after(() => rm(stateDir, { recursive: true, force: true }))
+  const models = {
+    default: { provider: 'demo', model: 'model' },
+    routableProviders: ['demo'],
+    groups: [{ id: 'demo', name: 'Demo', models: [{
+      id: 'model', name: 'Model', reasoning: { efforts: [{ id: 'high', name: 'High' }], defaultEffort: 'high' },
+    }] }],
+    failures: [{ id: 'offline', name: 'Offline', message: 'catalog offline' }],
+  }
+  const presets = { items: [{ id: 'coding' }] }
+  const gateway = createTypertHarnessGateway({
+    async invoke(request) {
+      assert.equal(request.peer, peer)
+      assert.deepEqual(request.args, {})
+      if (request.namespace === 'models' && request.method === 'catalog') return models
+      if (request.namespace === 'agentPresets' && request.method === 'list') return presets
+      throw new Error(`unexpected invocation ${request.namespace}.${request.method}`)
+    },
+    async stream() { throw new Error('unexpected stream') },
+  }, permissions(), peer)
+  const config = resolveConfig({ DSH_RELAY_STATE_FILE: join(stateDir, 'state.json') })
+  const relay = new RelayFacade(config, fetch, gateway)
+  assert.deepEqual(await relay.listCapabilities(), {
+    models, presets, permissionPresets: ['read-only', 'workspace-write', 'danger-full-access'],
+  })
+})
+
+test('Typert adapter falls back only when the Host does not export models/catalog', async () => {
+  const calls: string[] = []
+  const catalog = { groups: [{ id: 'demo', models: [{ id: 'model' }] }] }
+  let failure = { code: 'gateway/invocation-unavailable', details: { endpoint: 'models/catalog' } }
+  const gateway = createTypertHarnessGateway({
+    async invoke(request) {
+      assert.equal(request.peer, peer)
+      assert.deepEqual(request.args, {})
+      calls.push(`${request.namespace}.${request.method}`)
+      if (request.namespace === 'models') throw Object.assign(new Error('catalog error'), failure)
+      return catalog
+    },
+    async stream() { throw new Error('unexpected stream') },
+  }, permissions(), peer)
+  assert.deepEqual(await gateway.listModels(), catalog)
+  assert.deepEqual(calls.splice(0), ['models.catalog', 'session.modelCatalog'])
+  for (const error of [
+    { code: 'gateway/invocation-unavailable', details: { endpoint: 'llm/listProviders' } },
+    { code: 'gateway/peer-disposed', details: { endpoint: 'models/catalog' } },
+    { code: 'gateway/definition-unavailable', details: { endpoint: 'models/catalog' } },
+    { code: 'remote-access/denied', details: { endpoint: 'models/catalog' } },
+    { code: 'gateway/internal', details: { endpoint: 'models/catalog' } },
+  ]) {
+    failure = error
+    await assert.rejects(gateway.listModels(), error)
+    assert.deepEqual(calls.splice(0), ['models.catalog'])
+  }
+})
+
+test('Typert adapter surfaces the legacy catalog failure without repeating discovery', async () => {
+  const calls: string[] = []
+  const gateway = createTypertHarnessGateway({
+    async invoke({ namespace, method }) {
+      calls.push(`${namespace}.${method}`)
+      const code = namespace === 'models' ? 'gateway/invocation-unavailable' : 'gateway/service-unavailable'
+      throw Object.assign(new Error('unavailable'), { code })
+    },
+    async stream() { throw new Error('unexpected stream') },
+  }, permissions(), peer)
+  await assert.rejects(gateway.listModels(), { code: 'gateway/service-unavailable', retryable: true })
+  assert.deepEqual(calls, ['models.catalog', 'session.modelCatalog'])
+})
+
 test('Typert adapter maps Session follow/page history and current projections', async () => {
   const typert = new RecordingTypertGateway()
   const gateway = createTypertHarnessGateway(typert, permissions(), peer)
@@ -59,6 +136,30 @@ test('Typert adapter maps Session follow/page history and current projections', 
       },
     },
   })
+})
+
+test('Typert cancels a slow list history read without disposing its shared Peer', async () => {
+  const controller = new AbortController()
+  const waiting = Promise.withResolvers<void>()
+  const gateway = createTypertHarnessGateway({
+    async invoke(request) {
+      assert.equal(request.signal, controller.signal)
+      return { items: [] }
+    },
+    async stream({ signal }) {
+      assert.ok(signal)
+      waiting.resolve()
+      return new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    },
+  }, permissions(), peer)
+  await gateway.listSessions(controller.signal)
+  const reading = gateway.readHistory({ sessionId: 'session-1', maxMessages: 100 }, controller.signal)
+  await waiting.promise
+  controller.abort()
+  await assert.rejects(reading, HostRpcError)
+  assert.equal(peer.signal.aborted, false)
 })
 
 test('Typert adapter persists the Relay request id before direct prompt dispatch', async () => {

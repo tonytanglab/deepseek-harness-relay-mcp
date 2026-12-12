@@ -247,8 +247,26 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
   }, guarded(input => relay.respondToRunInteraction(input.runId, input.requestId, input.response as InteractionResponse, clientPrincipalId)))
 
   server.registerTool('list_runs', {
-    title: 'List Harness runs', description: 'Reconcile and list runs restored from durable relay state.', inputSchema: { serviceId: id.optional() }, annotations: readOnly,
-  }, guarded(async input => ({ runs: await relay.listRuns(input.serviceId, clientPrincipalId) })))
+    title: 'List Harness runs',
+    description: 'List recent run summaries, newest first. Pass nextCursor as cursor with the same filters until it is null. Only this page is reconciled. staleRunIds identifies unrefreshed snapshots. Use get_run for full text and current state, or list_run_interactions for pending requests.',
+    inputSchema: {
+      serviceId: id.optional(),
+      cursor: z.string().min(1).max(128).optional(),
+      limit: z.number().int().min(1).max(50).default(20),
+      activeOnly: z.boolean().default(false).describe('Select running, unknown and needs_attention runs before refreshing the page.'),
+    }, annotations: readOnly,
+  }, guarded(async input => {
+    const page = await relay.listRunsPage(input, clientPrincipalId)
+    return {
+      ...page,
+      runs: page.runs.map(snapshot => ({
+        ...monitoring.project(snapshot, snapshot.attentionReason === undefined
+          ? {} : { attention: { reason: snapshot.attentionReason as AttentionReason } }),
+        sessionId: snapshot.sessionId,
+        promptAdmission: snapshot.promptAdmission,
+      })),
+    }
+  }))
 
   server.registerTool('get_operation', {
     title: 'Read a relay operation',

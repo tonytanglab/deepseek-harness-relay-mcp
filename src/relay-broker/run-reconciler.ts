@@ -1,10 +1,17 @@
 import type { RelayConfig } from '../config.js'
-import type { HarnessGatewayFacade } from '../harness-gateway/index.js'
+import type { HarnessGatewayFacade, SessionSummary } from '../harness-gateway/index.js'
 import { finalAssistantInterrupted, finalAssistantText, highestSeq, mergeEvents, stringAt, terminalOutcome, userRpcId, utf8Tail } from '../run-events.js'
 import type { OperationRecord, RpcEvent, RunStatus } from '../types.js'
 import type { RunRecord } from './internal-types.js'
 import type { OperationJournal } from './operation-journal.js'
 import type { PermissionController } from './permission-controller.js'
+
+interface PageRefresh {
+  sessions: ReadonlyMap<string, SessionSummary>
+  deadline: Promise<never>
+  signal: AbortSignal
+  stale: Set<string>
+}
 
 export class RunReconciler {
   constructor(
@@ -17,21 +24,53 @@ export class RunReconciler {
     private readonly hasPendingInteraction: (runId: string) => boolean = () => false,
   ) {}
 
-  async refresh(run: RunRecord): Promise<void> {
+  /** One session index and one Host read budget per page, independent of the number of runs or history pages. */
+  async refreshPage(active: RunRecord[]): Promise<string[]> {
+    if (active.length === 0) return []
+    const controller = new AbortController()
+    const { promise: deadline, reject } = Promise.withResolvers<never>()
+    const timer = setTimeout(() => {
+      controller.abort()
+      reject(controller.signal.reason)
+    }, Math.min(3_000, this.config.rpcTimeoutMs))
+    try {
+      const sessions = await Promise.race([this.gateway.listSessions(controller.signal), deadline]).catch(() => undefined)
+      if (sessions === undefined) return active.map(run => run.snapshot.runId)
+      const page: PageRefresh = {
+        sessions: new Map(sessions.map(session => [session.sessionId, session])),
+        deadline, signal: controller.signal, stale: new Set(),
+      }
+      await Promise.all(active.map(run => this.refresh(run, page)))
+      return active.map(run => run.snapshot.runId).filter(id => page.stale.has(id))
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  async refresh(run: RunRecord, page?: PageRefresh): Promise<void> {
     const stalled = run.snapshot.status === 'needs_attention' && run.snapshot.attentionReason === 'run_stalled'
     if (run.snapshot.status !== 'running' && !stalled) return
     const previousLastSeq = run.snapshot.lastEventSeq
-    const listed = await this.gateway.listSessions()
-    const session = listed.find(item => item.sessionId === run.snapshot.sessionId)
+    const session = page === undefined
+      ? (await this.gateway.listSessions()).find(item => item.sessionId === run.snapshot.sessionId)
+      : page.sessions.get(run.snapshot.sessionId)
     if (session === undefined) {
       await this.finalize(run, 'failed', `Harness session is no longer listed: ${run.snapshot.sessionId}`)
       return
     }
-    if (session.running) this.activeSessions.set(activeKey(run), run.snapshot.runId)
     // First/recovery refresh pulls from baselineSeq; later refreshes continue
     // from the highest durable seq already loaded instead of replaying history.
     const previousDurableSeq = incrementalStartSeq(run.events, run.baselineSeq)
-    run.events = mergeEvents(run.events, await this.historyAfter(run.snapshot.sessionId, previousDurableSeq))
+    let history: RpcEvent[]
+    try {
+      history = await this.historyAfter(run.snapshot.sessionId, previousDurableSeq, page)
+    } catch (error) {
+      if (page === undefined) throw error
+      page.stale.add(run.snapshot.runId)
+      return
+    }
+    if (session.running) this.activeSessions.set(activeKey(run), run.snapshot.runId)
+    run.events = mergeEvents(run.events, history)
     const durableLastSeq = highestSeq(run.events, run.baselineSeq)
     const projectionLastSeq = session.projections?.asOfSeq
     const projectionProgress = typeof projectionLastSeq === 'number'
@@ -101,15 +140,17 @@ export class RunReconciler {
     return this.historyAfter(run.snapshot.sessionId, incrementalStartSeq(run.events, run.baselineSeq))
   }
 
-  async historyAfter(sessionId: string, fromSeq: number): Promise<RpcEvent[]> {
+  async historyAfter(sessionId: string, fromSeq: number, refresh?: PageRefresh): Promise<RpcEvent[]> {
     const events: RpcEvent[] = []
     let beforeSeq: number | undefined
     for (let pageNumber = 0; pageNumber < this.config.maxHistoryPages; pageNumber += 1) {
-      const page = await this.gateway.readHistory({
+      const read = this.gateway.readHistory({
         sessionId,
         maxMessages: 100,
         ...(beforeSeq === undefined ? {} : { beforeSeq }),
-      })
+      }, refresh?.signal)
+      // Only race reads. A late reply must never finalize a run or restore permissions after a stale result.
+      const page = await (refresh === undefined ? read : Promise.race([read, refresh.deadline]))
       const pageEvents = page.events.map(entry => entry.event)
       events.push(...pageEvents.filter(event => event.seq > fromSeq))
       const oldest = pageEvents.reduce((value, event) => Math.min(value, event.seq), Number.POSITIVE_INFINITY)

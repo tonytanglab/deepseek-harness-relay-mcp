@@ -1,6 +1,6 @@
 {
   "name": "harness-relay-mcp",
-  "version": "0.2.20",
+  "version": "0.2.21",
   "description": "Delegate and monitor DeepSeek Harness tasks through the local Relay.",
   "author": {
     "name": "TonyTangLab"

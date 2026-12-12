@@ -65,6 +65,14 @@ test('MCP wait surfaces a suspended native approval, responds once, resumes the 
     assert.equal(view.hostPollContract.nextTool, 'list_run_interactions')
     assert.equal(view.hostPollContract.runComplete, false)
     const ticket = view.pendingInteractions[0]!
+    const listed = await client.callTool({ name: 'list_runs', arguments: { activeOnly: true } })
+    const page = listed.structuredContent as { runs: Array<{ status: string; nextAction: string }> }
+    assert.equal(page.runs[0]?.status, 'needs_attention')
+    assert.equal(page.runs[0]?.nextAction, 'respond-interaction')
+    assert.ok(!JSON.stringify(listed).includes(ticket.requestId))
+    assert.ok(!JSON.stringify(listed).includes('src/example.ts'))
+    const other = await relay.listRunsPage({ activeOnly: true, limit: 1 }, 'codex:user')
+    assert.equal(other.runs[0]?.status, 'running')
     const summary = await client.callTool({ name: 'get_run_summary', arguments: { runId: started.runId } })
     assert.equal((summary.structuredContent as {nextAction: string}).nextAction, 'respond-interaction')
     assert.equal(ticket.kind === 'approval' && (ticket.toolCall as {name: string}).name, 'read_file')

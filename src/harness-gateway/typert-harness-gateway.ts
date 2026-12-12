@@ -101,8 +101,8 @@ export class TypertHarnessGateway implements HarnessGatewayProvider {
     return result.workspace
   }
 
-  async listSessions(): Promise<SessionSummary[]> {
-    const result = await this.invoke<SessionListValue>('session.list', 'session', 'list', { _request: {} })
+  async listSessions(signal?: AbortSignal): Promise<SessionSummary[]> {
+    const result = await this.invoke<SessionListValue>('session.list', 'session', 'list', { _request: {} }, signal)
     return result.items.map((item) => {
       const projectedPreset = item.projections?.values?.agentPreset
       return {
@@ -116,7 +116,7 @@ export class TypertHarnessGateway implements HarnessGatewayProvider {
     return this.invoke('session.create', 'session', 'create', { request })
   }
 
-  async readHistory(request: HistoryRequest): Promise<HistoryPage> {
+  async readHistory(request: HistoryRequest, signal?: AbortSignal): Promise<HistoryPage> {
     const snapshot = await this.firstStreamValue<SessionFollowSnapshot>(
       'session.follow',
       'session',
@@ -127,6 +127,7 @@ export class TypertHarnessGateway implements HarnessGatewayProvider {
           maxMessages: request.maxMessages,
         },
       },
+      signal,
     )
     if (snapshot.type !== 'snapshot') throw incompatibleFrame('session.follow', 'snapshot', snapshot)
 
@@ -139,7 +140,7 @@ export class TypertHarnessGateway implements HarnessGatewayProvider {
             beforeSeq: request.beforeSeq,
             maxMessages: request.maxMessages,
           },
-        })
+        }, signal)
     return {
       events: page.records.map(record => ({ event: record.event })),
       hasMore: page.hasMore,
@@ -204,8 +205,16 @@ export class TypertHarnessGateway implements HarnessGatewayProvider {
     await this.invoke('session.openWorkspacePath', 'session', 'openWorkspacePath', { request: { path } })
   }
 
-  listModels(): Promise<Record<string, unknown>> {
-    return this.invoke('session.modelCatalog', 'session', 'modelCatalog', {})
+  async listModels(): Promise<Record<string, unknown>> {
+    try {
+      return await this.invoke('models.catalog', 'models', 'catalog', {})
+    } catch (error: unknown) {
+      // Older Hosts export the catalog from Session. Nested gateway failures can share the same code.
+      if (!(error instanceof HostRpcError) || error.code !== 'gateway/invocation-unavailable') throw error
+      const endpoint = isRecord(error.details) ? error.details.endpoint : undefined
+      if (endpoint !== undefined && endpoint !== 'models/catalog') throw error
+      return this.invoke('session.modelCatalog', 'session', 'modelCatalog', {})
+    }
   }
 
   listAgentPresets(): Promise<Record<string, unknown>> {
@@ -226,9 +235,11 @@ export class TypertHarnessGateway implements HarnessGatewayProvider {
     namespace: string,
     method: string,
     args: Readonly<Record<string, unknown>>,
+    signal?: AbortSignal,
   ): Promise<T> {
     try {
-      return await this.gateway.invoke({ namespace, method, args, peer: this.peer }) as T
+      signal?.throwIfAborted()
+      return await this.gateway.invoke({ namespace, method, args, peer: this.peer, ...(signal ? { signal } : {}) }) as T
     } catch (error: unknown) {
       throw typertGatewayError(operation, error)
     }
@@ -239,11 +250,14 @@ export class TypertHarnessGateway implements HarnessGatewayProvider {
     namespace: string,
     method: string,
     args: Readonly<Record<string, unknown>>,
+    parentSignal?: AbortSignal,
   ): Promise<T> {
     const controller = new AbortController()
+    const signal = parentSignal ? AbortSignal.any([controller.signal, parentSignal]) : controller.signal
     let iterator: AsyncIterator<unknown> | undefined
     try {
-      const stream = await this.gateway.stream({ namespace, method, args, peer: this.peer, signal: controller.signal })
+      signal.throwIfAborted()
+      const stream = await this.gateway.stream({ namespace, method, args, peer: this.peer, signal })
       iterator = stream[Symbol.asyncIterator]()
       const first = await iterator.next()
       if (first.done) {

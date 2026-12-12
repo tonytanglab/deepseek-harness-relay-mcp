@@ -9,13 +9,14 @@ interface RpcFailure { ok: false; error: { code: string; message: string; detail
 export class HttpHostClient {
   constructor(private readonly baseUrl: string, private readonly timeoutMs: number, private readonly fetchImpl: typeof fetch = fetch) {}
 
-  async call<T>(method: string, payload: object, rpcId: string = randomUUID(), beforeDispatch?: BeforeDispatch): Promise<T> {
+  async call<T>(method: string, payload: object, rpcId: string = randomUUID(), beforeDispatch?: BeforeDispatch, signal?: AbortSignal): Promise<T> {
     await beforeDispatch?.(rpcId)
+    const timeout = AbortSignal.timeout(this.timeoutMs)
     const response = await this.fetchImpl(new URL(`/api/${method}`, this.baseUrl), {
       method: 'POST',
       headers: { 'content-type': 'application/json; charset=utf-8' },
       body: JSON.stringify({ type: 'client-request', rpcId, method, payload }),
-      signal: AbortSignal.timeout(this.timeoutMs),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
     if (!response.ok) {
       const retryable = response.status === 408 || response.status === 429 || response.status >= 500

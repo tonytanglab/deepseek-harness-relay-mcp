@@ -57,6 +57,10 @@ Use DSH Relay to dispatch bounded analysis or workspace changes to a DeepSeek Ha
 
 Allowed monitor states are `dispatching`, `running`, `completed`, `needs_attention`, and `failed`.
 
+## Recovering a run
+
+When the run ID is missing, use `list_runs` with `activeOnly: true` for running, unknown or needs-attention runs. Omit that filter for completed work. Keep the same filters and pass `nextCursor` as `cursor` until it is null. Relay 0.2.21 returns summaries in pages of 20 by default. Entries in `staleRunIds` could not be refreshed. Use `get_run` to verify status and read the result, and continue `wait_run` for an unfinished task. Never dispatch a duplicate because a summary is stale or missing from the first page.
+
 ## Native approvals and questions
 
 Requires both the embedded Harness Relay Host and the client proxy to expose native interactions. Use `list_run_interactions(runId)` to read live requests, then `respond_to_run_interaction(runId, requestId, response)` from the same client principal that started the run. Answer through the interaction tool so the decision applies to the pending request.

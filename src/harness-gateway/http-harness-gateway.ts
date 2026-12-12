@@ -35,8 +35,8 @@ export class HttpHarnessGateway implements HarnessGatewayProvider {
     return created.workspace
   }
 
-  async listSessions(): Promise<SessionSummary[]> {
-    const listed = await this.client.call<{ items: SessionSummary[] }>('session.list', {})
+  async listSessions(signal?: AbortSignal): Promise<SessionSummary[]> {
+    const listed = await this.client.call<{ items: SessionSummary[] }>('session.list', {}, undefined, undefined, signal)
     return listed.items
   }
 
@@ -44,8 +44,8 @@ export class HttpHarnessGateway implements HarnessGatewayProvider {
     return this.client.call('session.create', request)
   }
 
-  readHistory(request: HistoryRequest): Promise<HistoryPage> {
-    return this.client.call('session.history', request)
+  readHistory(request: HistoryRequest, signal?: AbortSignal): Promise<HistoryPage> {
+    return this.client.call('session.history', request, undefined, undefined, signal)
   }
 
   describeSettings(): Promise<SettingsDescription> {

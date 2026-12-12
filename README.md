@@ -68,7 +68,8 @@ As of 2026-08-20, the official [`dsh` launcher source](https://github.com/deepse
 ## Requirements
 
 - Node.js `^22.19` or `>=24`.
-- Internal mode requires the Harness `web` profile and a `127.0.0.1` bind. Relay 0.2.20 is verified on Harness `0.2.2-rc.5` (npm `latest`) and retains the `0.2.1-alpha.5` compatibility declaration. The `0.2.3-alpha.1` preview's npm distribution has missing Cordis exports. Relay passed compatibility checks with Cordis built from the matching Harness source tag. Both newer Harness releases require Node.js `>=24.9.0`. Restart the Harness Web Host after updating the internal bundle and client proxy.
+- Internal mode uses a Harness Web or Desktop Host bound to `127.0.0.1`. Relay 0.2.20 is verified on Harness `0.2.2-rc.5` and retains the `0.2.1-alpha.5` compatibility declaration. The `0.2.3-alpha.1` preview's npm distribution has missing Cordis exports, so compatibility checks used Cordis built from the matching Harness source tag. Harness `0.2.2-rc.5` and `0.2.3-alpha.1` require Node.js `>=24.9.0`.
+- Harness `0.2.3-alpha.4` requires Node.js `^24.22.3 || >=26.13.1` and moved the model catalog to `models/catalog`. This branch falls back to `session/modelCatalog` only when the Host lacks the new endpoint. If `doctor` connects but `list_capabilities` reports the old endpoint is unavailable, update Relay in the connected Host profile. Restart that Host once active tasks finish and use `list_capabilities` to verify the model list, default model and presets.
 - Standalone compatibility mode requires a running DeepSeek Harness Web Host on loopback HTTP.
 - The target workspace must already be registered by Harness or be inside an explicitly configured allowed root.
 
@@ -417,13 +418,19 @@ For `start_review`, the exact `provider`, exact `model`, and `authorizationBasis
 | `status_run` | Deprecated compatibility alias; migrate to `get_run` before removal in 0.3.0. |
 | `open_run` | Open the native Harness Web session URL. |
 | `wait_run` | Wait up to 30 seconds for progress. A timeout is a slice; if `hostPollContract.hostMustCallWaitRunAgain` is true, call `wait_run` again. Do not conclude the host turn while the run is still running. |
-| `list_runs` | Reconcile and list persisted runs. |
+| `list_runs` | List paged run summaries, newest first. Use `get_run` for the full result. |
 | `get_operation` | Read one durable idempotent start, reply, steer, or cancel operation. |
 | `reconcile_operation` | Resolve an uncertain operation from durable Harness events without duplicate submission. |
 | `reconcile_permissions` | Retry restoration of expired or interrupted native permission leases. |
 | `reply_run` | Continue a completed session as a new tracked run. |
 | `cancel_run` | Request native Harness cancellation. |
 | `read_notifications` | Replay the bounded in-process notification projection after a cursor. |
+
+### Finding runs in a large history
+
+Relay 0.2.21 returns summaries in `list_runs.runs`. The default page contains up to 20 runs. Set `limit` from 1 to 50 and optionally filter by `serviceId`. For pending work, use `activeOnly: true` to select running, unknown and needs-attention runs. Relay selects the page and counts `total` before refreshing it, so a run that just finished may appear with its final status.
+
+Pass `nextCursor` as `cursor` with the same filters until it is `null`. The page shares a Host read budget of up to three seconds. Entries in `staleRunIds` show the last known state. Use `get_run` for current state and full text, `wait_run` to continue monitoring, and `list_run_interactions` for pending requests.
 
 ## Client setup and monitoring projection
 

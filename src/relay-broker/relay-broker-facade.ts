@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { openUrl, sessionUrl } from '../browser-opener.js'
 import type { RelayConfig } from '../config.js'
 import { createHttpHarnessGateway, HostRpcError, type HarnessGatewayFacade } from '../harness-gateway/index.js'
@@ -23,6 +24,13 @@ import type { RelayFacadeOptions } from './relay-facade-options.js'
 import { inheritTaskScope, operationRequest, resolveTaskScope, type StartRunInput, validateStartRunInput } from './run-input.js'
 
 interface ServiceRecord extends ServiceSnapshot {}
+
+interface RunListQuery {
+  serviceId?: string | undefined
+  cursor?: string | undefined
+  limit: number
+  activeOnly: boolean
+}
 
 export class RelayFacade {
   private readonly gateway: HarnessGatewayFacade
@@ -419,8 +427,10 @@ export class RelayFacade {
   async getRun(runId: string, clientPrincipalId: string = this.config.clientPrincipalId): Promise<RunSnapshot> {
     await this.ready
     const run = this.requireRun(runId)
-    await this.reconciler.refresh(run)
-    await this.persistState()
+    if (run.snapshot.status === 'running' || run.snapshot.attentionReason === 'run_stalled') {
+      await this.reconciler.refresh(run)
+      await this.persistState()
+    }
     return this.projectInteractions(run.snapshot, clientPrincipalId)
   }
 
@@ -450,20 +460,22 @@ export class RelayFacade {
     return { ...result, nextTool: 'wait_run' }
   }
 
-  private projectInteractions(snapshot: RunSnapshot, principal: string): RunSnapshot {
+  private projectInteractions(snapshot: RunSnapshot, principal: string, includeRequests = true): RunSnapshot {
     const result = cloneRun(snapshot)
     const requests = this.interactions?.list(snapshot.runId, principal) ?? []
-    const events = this.runs.get(snapshot.runId)?.events ?? []
-    for (const request of requests) {
-      if (request.kind !== 'approval' || request.callId === undefined) continue
-      const call = events.find(event => event.type === 'tool/call' && event.data.callId === request.callId)
-      if (call !== undefined) request.toolCall = structuredClone(call.data)
-    }
     if (requests.length > 0) {
       result.status = 'needs_attention'
       result.attentionReason = requests.some(item => item.kind === 'approval') ? 'permission_confirm' : 'await_user_answer'
-      result.pendingInteractions = requests
       result.error = null
+      if (includeRequests) {
+        const events = this.runs.get(snapshot.runId)?.events ?? []
+        for (const request of requests) {
+          if (request.kind !== 'approval' || request.callId === undefined) continue
+          const call = events.find(event => event.type === 'tool/call' && event.data.callId === request.callId)
+          if (call !== undefined) request.toolCall = structuredClone(call.data)
+        }
+        result.pendingInteractions = requests
+      }
     }
     return result
   }
@@ -490,11 +502,45 @@ export class RelayFacade {
     return this.projectInteractions(run.snapshot, clientPrincipalId)
   }
 
+  /** Page before any Host I/O. A run ID stays a valid anchor if the run finishes between active-only pages. */
+  async listRunsPage(query: RunListQuery, clientPrincipalId: string) {
+    await this.ready
+    const ordered = [...this.runs.values()]
+      .filter(run => query.serviceId === undefined || run.snapshot.serviceId === query.serviceId)
+      .sort((a, b) => b.snapshot.startedAt.localeCompare(a.snapshot.startedAt) || b.snapshot.runId.localeCompare(a.snapshot.runId))
+    const cursor = query.cursor === undefined ? -1 : ordered.findIndex(run => run.snapshot.runId === query.cursor)
+    if (query.cursor !== undefined && cursor === -1) {
+      throw new RelayError('INVALID_RUN_CURSOR', 'Unknown cursor for this service. Restart list_runs without a cursor.', false)
+    }
+    const selected: RunRecord[] = []
+    let total = 0
+    let hasMore = false
+    for (const [index, run] of ordered.entries()) {
+      const status = run.snapshot.status
+      if (query.activeOnly && status !== 'running' && status !== 'unknown' && status !== 'needs_attention') continue
+      total++
+      if (index <= cursor) continue
+      if (selected.length < query.limit) selected.push(run)
+      else hasMore = true
+    }
+    const active = selected.filter(run => run.snapshot.status === 'running' || run.snapshot.attentionReason === 'run_stalled')
+    const before = active.map(run => cloneRun(run.snapshot))
+    const staleRunIds = await this.reconciler.refreshPage(active)
+    if (active.some((run, index) => !isDeepStrictEqual(before[index], run.snapshot))) await this.persistState()
+    return {
+      runs: selected.map(run => this.projectInteractions(run.snapshot, clientPrincipalId, false)),
+      total, nextCursor: hasMore ? selected.at(-1)!.snapshot.runId : null, staleRunIds,
+    }
+  }
+
   async listRuns(serviceId?: string, clientPrincipalId: string = this.config.clientPrincipalId): Promise<RunSnapshot[]> {
     await this.ready
     const selected = [...this.runs.values()].filter(run => serviceId === undefined || run.snapshot.serviceId === serviceId)
-    await Promise.all(selected.filter(run => run.snapshot.status === 'running').map(run => this.reconciler.refresh(run)))
-    await this.persistState()
+    const active = selected.filter(run => run.snapshot.status === 'running')
+    if (active.length > 0) {
+      await Promise.all(active.map(run => this.reconciler.refresh(run)))
+      await this.persistState()
+    }
     return selected.map(run => this.projectInteractions(run.snapshot, clientPrincipalId))
   }
   async getOperation(operationId: string): Promise<OperationRecord> {

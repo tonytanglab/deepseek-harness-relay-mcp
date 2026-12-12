@@ -23,9 +23,9 @@ export class HarnessGatewayFacade {
   describeHost(): Promise<Record<string, unknown>> { return this.provider.describeHost() }
   listWorkspaces(): Promise<WorkspaceCatalog> { return this.provider.listWorkspaces() }
   createWorkspace(path: string): Promise<WorkspaceView> { return this.provider.createWorkspace(path) }
-  listSessions(): Promise<SessionSummary[]> { return this.provider.listSessions() }
+  listSessions(signal?: AbortSignal): Promise<SessionSummary[]> { return this.provider.listSessions(signal) }
   createSession(request: SessionCreateRequest): Promise<SessionCreateResult> { return this.provider.createSession(request) }
-  readHistory(request: HistoryRequest): Promise<HistoryPage> { return this.provider.readHistory(request) }
+  readHistory(request: HistoryRequest, signal?: AbortSignal): Promise<HistoryPage> { return this.provider.readHistory(request, signal) }
   describeSettings(): Promise<SettingsDescription> { return this.provider.describeSettings() }
   selectSessionModel(sessionId: string, selection: ModelSelection): Promise<ModelSelection> { return this.provider.selectSessionModel(sessionId, selection) }
   replaceSettings(namespace: string, section: Record<string, unknown>, expectedRevision: number): Promise<void> { return this.provider.replaceSettings(namespace, section, expectedRevision) }

@@ -21,7 +21,7 @@ import { PermissionController } from './permission-controller.js'
 import { PromptAdmissionController } from './prompt-admission-controller.js'
 import { RunReconciler } from './run-reconciler.js'
 import type { RelayFacadeOptions } from './relay-facade-options.js'
-import { inheritTaskScope, operationRequest, resolveTaskScope, type StartRunInput, validateStartRunInput } from './run-input.js'
+import { inheritTaskScope, operationRequest, resolveRunPermissionPreset, resolveTaskScope, type StartRunInput, validateStartRunInput } from './run-input.js'
 
 interface ServiceRecord extends ServiceSnapshot {}
 
@@ -46,6 +46,7 @@ export class RelayFacade {
   private readonly serviceStarts = new Map<string, Promise<ServiceSnapshot>>()
   private readonly sessionStarts = new Set<string>()
   private readonly journal: OperationJournal
+  private readonly permissionGateway: PermissionGatewayFacade
   private readonly permissions: PermissionController
   private readonly reconciler: RunReconciler
   private readonly promptAdmission: PromptAdmissionController
@@ -63,8 +64,8 @@ export class RelayFacade {
       () => this.persistState(),
       candidate => this.stateStore.claimOperation(candidate),
     )
-    const permissionGateway = options.permissionGateway ?? new PermissionGatewayFacade(new ExternalPermissionProvider(this.gateway))
-    this.permissions = new PermissionController(permissionGateway, this.permissionLeases, () => this.persistState(), config.permissionLeaseMs)
+    this.permissionGateway = options.permissionGateway ?? new PermissionGatewayFacade(new ExternalPermissionProvider(this.gateway))
+    this.permissions = new PermissionController(this.permissionGateway, this.permissionLeases, () => this.persistState(), config.permissionLeaseMs)
     this.reconciler = new RunReconciler(this.gateway, config, this.activeSessions, this.operations, this.journal, this.permissions,
       runId => this.interactions?.hasPending(runId) ?? false)
     this.promptAdmission = new PromptAdmissionController(this.gateway, this.journal, this.reconciler)
@@ -197,6 +198,7 @@ export class RelayFacade {
   async startRun(input: StartRunInput, clientPrincipalId: string = this.config.clientPrincipalId): Promise<RunSnapshot> {
     await this.ready
     validateStartRunInput(input)
+    const permissionPreset = resolveRunPermissionPreset(input)
     const taskScope = resolveTaskScope(input)
     const prompt = resolvePrompt(appendTaskScope(input, taskScope, input.authorizationBasis), this.config)
     const prepared = await this.journal.prepare(clientPrincipalId, input.operationKind ?? 'start', randomUUID(), operationRequest(input, prompt.summary, prompt.imageCount), input.idempotencyKey)
@@ -248,6 +250,11 @@ export class RelayFacade {
       })
     }
     if (prepared.replayed && operation.state !== 'prepared') throw this.journal.unknown(operation, 'The original operation has no recoverable run snapshot')
+    if (permissionPreset === 'auto' && !this.permissionGateway.availablePresets().includes('auto')) {
+      const message = 'Harness Auto review is unavailable. Enable Auto review in the active Harness profile before starting this write run.'
+      await this.journal.transition(operation, 'failed', { error: message })
+      throw new RelayError('PERMISSION_UNAVAILABLE', message, false, { operationId: operation.operationId })
+    }
     const service = await this.startService({ workspace: input.workspace })
     const catalog = await this.workspaceRouting.listRegistered()
     const workspace = catalog.items.find(item => item.workspaceId === service.workspaceId)
@@ -283,7 +290,6 @@ export class RelayFacade {
         restore = selected.restore
         warnings.push(...selected.warnings)
       }
-      const permissionPreset = input.permissionPreset ?? 'read-only'
       await this.permissions.selectForRun(session.sessionId, operation.operationId, permissionPreset, true)
       const baselineSeq = await this.reconciler.latestSeq(session.sessionId)
       const snapshot: RunSnapshot = {
@@ -617,7 +623,7 @@ export class RelayFacade {
     return {
       models,
       presets,
-      permissionPresets: ['read-only', 'workspace-write', 'danger-full-access'],
+      permissionPresets: this.permissionGateway.availablePresets(),
     }
   }
 

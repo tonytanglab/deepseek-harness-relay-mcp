@@ -1,4 +1,6 @@
-export type PermissionPreset = 'read-only' | 'workspace-write' | 'danger-full-access'
+import type { PermissionPreset } from '../types.js'
+
+export type { PermissionPreset } from '../types.js'
 
 export interface PermissionGateway {
   current(sessionId: string): Promise<PermissionPreset>
@@ -7,6 +9,7 @@ export interface PermissionGateway {
 }
 
 export interface PermissionProvider {
+  listPresets?(): readonly string[] | undefined
   readCurrent(sessionId: string): Promise<unknown>
   select(sessionId: string, preset: PermissionPreset): Promise<PermissionSelectionResult>
 }

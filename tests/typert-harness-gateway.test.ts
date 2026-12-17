@@ -88,6 +88,8 @@ test('Typert adapter falls back only when the Host does not export models/catalo
   assert.deepEqual(calls.splice(0), ['models.catalog', 'session.modelCatalog'])
   for (const error of [
     { code: 'gateway/invocation-unavailable', details: { endpoint: 'llm/listProviders' } },
+    { code: 'gateway/forbidden', details: { endpoint: 'models/catalog' } },
+    { code: 'gateway/context-unavailable', details: { endpoint: 'models/catalog' } },
     { code: 'gateway/peer-disposed', details: { endpoint: 'models/catalog' } },
     { code: 'gateway/definition-unavailable', details: { endpoint: 'models/catalog' } },
     { code: 'remote-access/denied', details: { endpoint: 'models/catalog' } },

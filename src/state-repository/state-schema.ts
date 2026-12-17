@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { PERMISSION_PRESETS } from '../types.js'
 import type {
   PersistedRelayState,
   PersistedRelayStateV3,
@@ -12,6 +13,7 @@ import type {
 const modelSelectionSchema = z.object({
   provider: z.string(), model: z.string(), reasoningEffort: z.string().optional(),
 }).strict()
+const permissionPresetSchema = z.enum(PERMISSION_PRESETS)
 
 const serviceSchema = z.object({
   serviceId: z.string(), workspaceId: z.string(), workspace: z.string(),
@@ -31,7 +33,7 @@ const runSnapshotSchema = z.object({
   workspace: z.string(), webUrl: z.string(),
   status: z.enum(['running', 'needs_attention', 'succeeded', 'incomplete', 'failed', 'cancelled', 'unknown']),
   modelSelection: modelSelectionSchema.nullable(),
-  permissionPreset: z.enum(['read-only', 'workspace-write', 'danger-full-access']), agentPreset: z.string().nullable(),
+  permissionPreset: permissionPresetSchema, agentPreset: z.string().nullable(),
   modelDefaultRestore: z.enum(['restored', 'not-needed', 'skipped-concurrent-change', 'unavailable']),
   warnings: z.array(z.string()), task: z.string(), taskPersisted: z.boolean(), taskImageCount: z.number().int().nonnegative(),
   taskScope: taskScopeSchema.optional(),
@@ -54,8 +56,8 @@ const operationSchema = z.object({
 
 const permissionLeaseSchema = z.object({
   leaseId: z.string(), sessionId: z.string(), ownerOperationId: z.string(),
-  previousPermission: z.enum(['read-only', 'workspace-write', 'danger-full-access']),
-  grantedPermission: z.enum(['read-only', 'workspace-write', 'danger-full-access']), expiresAt: z.string(),
+  previousPermission: permissionPresetSchema,
+  grantedPermission: permissionPresetSchema, expiresAt: z.string(),
   state: z.enum(['prepared', 'acquired', 'restoring', 'released', 'needs_attention']),
   error: z.string().nullable(), createdAt: z.string(), updatedAt: z.string(),
 }).strict()

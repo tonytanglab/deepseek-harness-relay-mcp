@@ -13,7 +13,8 @@ export interface ModelSelection {
 export type RunStatus = 'running' | 'needs_attention' | 'succeeded' | 'incomplete' | 'failed' | 'cancelled' | 'unknown'
 export type PromptAdmission = 'pending' | 'accepted' | 'unknown' | 'rejected'
 export type ServiceStatus = 'running' | 'stopped' | 'failed'
-export type PermissionPreset = 'read-only' | 'workspace-write' | 'danger-full-access'
+export const PERMISSION_PRESETS = ['read-only', 'workspace-write', 'danger-full-access', 'auto'] as const
+export type PermissionPreset = typeof PERMISSION_PRESETS[number]
 export type AuthorityMode = 'embedded' | 'standalone'
 
 export interface TaskScopeDeclaration {

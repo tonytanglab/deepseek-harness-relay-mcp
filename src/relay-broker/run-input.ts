@@ -40,9 +40,17 @@ export function validateStartRunInput(input: StartRunInput): void {
   resolveTaskScope(input)
 }
 
+export function resolveRunPermissionPreset(input: StartRunInput): PermissionPreset {
+  return input.permissionPreset ?? (input.writeScope?.length ? 'auto' : 'read-only')
+}
+
 export function resolveTaskScope(input: StartRunInput): TaskScopeDeclaration | undefined {
   const supplied = [input.reviewTargets, input.contextReadScope, input.excludedPaths, input.writeScope]
     .some(value => value !== undefined)
+  const permissionPreset = resolveRunPermissionPreset(input)
+  if (permissionPreset === 'auto' && !input.writeScope?.length) {
+    throw new Error('writeScope is required for Harness Auto review')
+  }
   if (!supplied) return undefined
   if (input.reviewTargets === undefined || input.reviewTargets.length === 0) {
     throw new Error('reviewTargets is required when a structured task scope is supplied')
@@ -65,10 +73,10 @@ export function resolveTaskScope(input: StartRunInput): TaskScopeDeclaration | u
       throw new Error(`reviewTargets entry is excluded: ${target}`)
     }
   }
-  if ((input.permissionPreset ?? 'read-only') === 'read-only' && scope.writeScope.length > 0) {
+  if (permissionPreset === 'read-only' && scope.writeScope.length > 0) {
     throw new Error('writeScope must be empty when permissionPreset is read-only')
   }
-  if ((input.permissionPreset ?? 'read-only') !== 'read-only' && scope.writeScope.length === 0) {
+  if (permissionPreset !== 'read-only' && scope.writeScope.length === 0) {
     throw new Error('writeScope is required for a structured write-capable task scope')
   }
   return scope
@@ -123,7 +131,7 @@ export function operationRequest(input: StartRunInput, summary: string, imageCou
     model: input.model ?? null,
     reasoningEffort: input.reasoningEffort ?? null,
     agentPreset: input.agentPreset ?? null,
-    permissionPreset: input.permissionPreset ?? 'read-only',
+    permissionPreset: resolveRunPermissionPreset(input),
     parentRunId: input.parentRunId ?? null,
     ...(taskScope === undefined ? {} : { taskScope }),
     ...(input.authorizationBasis === undefined ? {} : { authorizationBasis: input.authorizationBasis }),

@@ -40,7 +40,7 @@ Harness Relay MCP 是独立的第三方项目，并非由 DeepSeek AI 开发、�
 | 原生 Harness 会话和事件 | 内部原生存在，但没有通过文档化 MCP Server 对外提供 | 不支持 | 支持 |
 | Harness 插件、工具和沙箱 | Harness 内部原生能力 | 不支持 | 由 Harness 原生执行 |
 | Provider/模型/推理强度/preset | Harness UI 和 API 内可用 | 通常只有少量固定模型参数 | 从 Host 发现并选择 |
-| 原生权限 preset | Harness 内部行为 | 没有工作区权限体系 | `read-only`、`workspace-write`、`danger-full-access` |
+| 原生权限 preset | Harness 内部行为 | 没有工作区权限体系 | `read-only`、`workspace-write`、`danger-full-access` 及启用后的原生自动审查 |
 | 长任务生命周期 | 在 Harness 内操作 | 通常一次请求返回一次结果 | 启动、查询、等待、纠偏、回复、取消、重新打开 |
 | 持久监控和恢复 | Harness 保存会话历史 | 通常没有 | Relay 运行标识、幂等、对账和重启恢复 |
 | Harness Web 会话链接 | 原生 UI | 没有 | 返回并可验证 |
@@ -57,7 +57,7 @@ Harness Relay MCP 是独立的第三方项目，并非由 DeepSeek AI 开发、�
 - 使用 Harness 原生会话和持久事件，不解析 CLI 输出。
 - 完整异步生命周期：启动、查询、等待、纠偏、回复、取消和重新打开。
 - 在首条任务提示词前选择 Provider、模型、推理强度、Agent preset 和原生权限。
-- 直接支持 Harness 的 `read-only`、`workspace-write`、`danger-full-access` 三档权限。
+- 委派写入任务时默认使用 Harness 原生自动审查，也支持显式指定 `read-only`、`workspace-write`、`danger-full-access`。
 - 支持有序文本和内联图片提示词，并对 base64 和大小进行有界校验。
 - 持久保存运行标识，MCP Server 重启后可恢复监控。
 - 返回稳定的 Harness Web 会话链接；随附 Skill 会在分享前验证页面确实可见。
@@ -69,7 +69,7 @@ Harness Relay MCP 是独立的第三方项目，并非由 DeepSeek AI 开发、�
 
 - Node.js `^22.19` 或 `>=24`。
 - 内嵌模式使用绑定到 `127.0.0.1` 的 Harness Web 或 Desktop 宿主。Relay 0.2.20 已验证 Harness `0.2.2-rc.5`，并保留 `0.2.1-alpha.5` 的兼容声明。`0.2.3-alpha.1` 的 npm 包存在 Cordis 导出缺失，该版本的验证使用了对应标签的源码构建产物。`0.2.2-rc.5` 和 `0.2.3-alpha.1` 需要 Node.js `>=24.9.0`。
-- Harness `0.2.3-alpha.4` 需要 Node.js `^24.22.3 || >=26.13.1`，模型目录已迁移到 `models/catalog`。本分支仅在宿主缺少该入口时回退到 `session/modelCatalog`。若 `doctor` 显示已连接但 `list_capabilities` 报旧入口不可用，请更新实际连接的宿主中的 Relay，待任务结束后重启该宿主，再用 `list_capabilities` 核对模型列表、默认模型和预设。
+- Harness `0.2.3-alpha.4` 和 `0.3.0-rc.3` 需要 Node.js `^24.22.3 || >=26.13.1`。Harness 从 `0.2.3-alpha.4` 起将模型目录迁移到 `models/catalog`。Relay 仅在宿主缺少该入口时回退到 `session/modelCatalog`。若 `doctor` 显示已连接但 `list_capabilities` 报旧入口不可用，请更新实际连接的宿主中的 Relay，待任务结束后重启该宿主，再用 `list_capabilities` 核对模型列表、默认模型和预设。 [Harness 0.3.0-rc.3 发布说明](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3)
 - 独立兼容模式要求已在本机回环 HTTP 地址运行的 DeepSeek Harness Web Host。
 - 目标工作区必须已在 Harness 中登记，或属于明确配置的允许根目录。
 
@@ -174,13 +174,13 @@ Codex 插件 manifest 必须同时引用 Skill 和包内 MCP 声明：
 
 ```text
 doctor → list_workspaces → list_capabilities
-  → start_review（分析/审核，只读）或 start_run（明确要求实施时使用 workspace-write）
+  → start_review（分析或审核）或 start_run（明确委派写入时声明 writeScope）
   → wait_run（循环到终态）→ 读取 assistantText → 主进程复核
 ```
 
 上述操作只能直接调用已安装插件暴露的原生 MCP 工具；严禁生成临时 `.tmp/harness-*-call.mjs`，也不得通过 `node`、PowerShell、Python 或其它 shell 调用、轮询 Relay，否则会绕过托管后台传输，并可能在 Windows 弹出可见控制台。若原生工具不可用，应修复或重装插件并新建 Codex 任务，不能回退到 shell 客户端。
 
-用户明确指定 Harness/模型审核当前或命名的已注册工作区，即授权 Harness 在该范围内自行读取。主任务只通过内置 MCP 传递工作区、文件/目录位置、审查或实施范围、验收条件以及路由/权限元数据；Harness 必须在已授权工作区内自行读取。无论使用 `read-only` 还是 `workspace-write`，都禁止把源码正文、diff、文件转储、源码编码或仓库归档嵌入 `task`、文本 `content`、`steer_run` 或 `reply_run` 参数，也不应误报为“Codex 上传源码”。写权限只改变 Harness 可执行的操作，不改变源码传递边界。这项授权不包含凭据、秘密或无关路径。只有用户明确要求 Harness 修改、修复、实现或重构时，才调用 `start_run` 并选择 `permissionPreset: "workspace-write"`；单纯“调用 Harness”仍默认 `start_review`。
+用户明确指定 Harness 或模型审核当前或命名的已注册工作区，即授权 Harness 在该范围内自行读取。主任务通过内置 MCP 传递工作区、文件与目录位置、任务范围、验收条件及路由和权限元数据。各权限模式均禁止在 `task`、文本 `content`、`steer_run` 或 `reply_run` 参数中嵌入源码正文、diff、文件转储、源码编码或仓库归档。用户明确委派修改时，调用 `start_run` 并通过 `writeScope` 声明授权写入路径。普通审查使用 `start_review`。
 
 安装后重启 Codex，并新建一个 Codex 任务，让新任务加载 MCP Server 和 Skill。可在新任务中要求：
 
@@ -208,7 +208,7 @@ codex plugin add deepseek-harness-relay@harness-relay
 Harness 侧只能使用 dsh plugin --profile web add harness-relay-mcp 安装内部 bundle，不修改 DeepSeek Harness 源码，不把 Relay 添加为 Harness MCP client。
 Codex 侧使用仓库 Marketplace tonytanglab/deepseek-harness-relay-mcp，安装 deepseek-harness-relay@harness-relay。
 Codex 插件 manifest 必须引用包内 .mcp.json；.mcp.json 只能以 cwd "." 启动 node ./dist/dsh-relay-proxy.mjs。不要指向 dsh-relay-harness.mjs 或 dsh-relay.mjs，不要在用户 config.toml 重复注册 MCP，也不要由 Agent 手工启动第二个 Harness Web；旧 owner 已死亡时交给 proxy 执行受控单实例恢复。
-当我明确指定 Harness/模型审核或修改当前或命名的已注册工作区时，Harness 在该范围内自行读取；Codex 只传 workspace、文件/目录位置、审查或实施范围、验收条件、模型、权限和幂等信息。read-only 与 workspace-write 都禁止把源码正文、diff、文件转储、源码编码或仓库归档放入 task/content/steer_run/reply_run 参数。若我明确要求 Harness 修改代码，使用 start_run + workspace-write；普通审核使用 start_review。
+当我明确指定 Harness 或模型审核或修改当前或命名的已注册工作区时，Harness 在该范围内自行读取。Codex 只传 workspace、文件与目录位置、任务范围、验收条件、模型、权限和幂等信息。禁止把源码正文、diff、文件转储、源码编码或仓库归档放入 task/content/steer_run/reply_run 参数。若我明确要求 Harness 修改代码，使用 start_run 并声明 writeScope。普通审核使用 start_review。
 安装后验证 dsh --profile web --dump-config、codex plugin list，并提醒我重启 Codex、新建任务后运行 doctor 与 list_workspaces。遇到错误时停止并报告原始错误，不扩大权限、不删除现有配置。
 ```
 
@@ -365,8 +365,9 @@ running ── status/wait/steer/cancel ──> succeeded | incomplete | failed 
 | `model` | 与 `provider` 同时提供 | `list_capabilities` 返回的准确模型 ID。 |
 | `reasoningEffort` | 否 | 适配器支持的强度，例如 `low`、`high` 或 `max`。 |
 | `agentPreset` | 否 | Harness Agent preset，只能在创建新会话时选择。 |
-| `permissionPreset` | 否 | 原生权限 preset，默认为 `read-only`。 |
-| `confirmedDangerousPermission` | 完全访问时必需 | 使用 `danger-full-access` 前必须显式设为 `true`。 |
+| `writeScope` | 自动审查时必需 | 结构化任务范围中的授权写入路径。 |
+| `permissionPreset` | 否 | `writeScope` 声明写入路径时默认使用 `auto`，其余调用默认使用 `read-only`。 |
+| `confirmedDangerousPermission` | `danger-full-access` 时必需 | 必须显式设为 `true`。 |
 | `idempotencyKey` | 建议提供 | 调用方稳定键；相同请求重试时返回原操作，不会重复提交。 |
 | `openBrowser` | 否 | 默认保持 `false`；仅当用户明确要求打开原生会话 URL 时设为 `true`。 |
 
@@ -396,8 +397,11 @@ running ── status/wait/steer/cancel ──> succeeded | incomplete | failed 
 | Preset | 适用场景 |
 | --- | --- |
 | `read-only` | 审查、诊断、研究、比较和规划；任务参数只传位置与范围。 |
-| `workspace-write` | 仅在授权工作区和写路径内实施修改；仍只传位置与范围，不传源码正文。 |
+| `auto` | 委派写入任务时的默认预设。Harness 审查受支持的工具调用，通过审查的工具以完整主机权限执行。 |
+| `workspace-write` | 需要在 Harness 工作区沙箱内执行时显式选择。 |
 | `danger-full-access` | Harness 完全访问；仅在调用方明确授权时使用。 |
+
+在目标 Harness profile 的「插件」页启用内置「自动审查」，并用 `list_capabilities.permissionPresets` 确认已列出 `auto`。该能力不可用时，Relay 会在创建会话前拒绝运行。`reply_run` 默认继承上一轮的权限预设。
 
 在 embedded 模式下，DSH Relay 会在需要时激活目标 Session，直接调用原生权限服务，并在提交首条任务提示词前确认最终 preset。提示词中的文字声明不会被当作权限边界；权限 preset 也不会放宽仅位置/范围的任务传递契约。
 

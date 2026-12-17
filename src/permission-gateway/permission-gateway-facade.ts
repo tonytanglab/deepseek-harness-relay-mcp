@@ -1,3 +1,4 @@
+import { PERMISSION_PRESETS } from '../types.js'
 import {
   PermissionGatewayError,
   type PermissionGateway,
@@ -5,14 +6,15 @@ import {
   type PermissionProvider,
 } from './types.js'
 
-const permissionPresets = new Set<PermissionPreset>([
-  'read-only',
-  'workspace-write',
-  'danger-full-access',
-])
+const permissionPresets = new Set<string>(PERMISSION_PRESETS)
 
 export class PermissionGatewayFacade implements PermissionGateway {
   constructor(private readonly provider: PermissionProvider) {}
+
+  availablePresets(): PermissionPreset[] {
+    const nativePresets = this.provider.listPresets?.()
+    return PERMISSION_PRESETS.filter(preset => nativePresets?.includes(preset) ?? preset !== 'auto')
+  }
 
   async current(sessionId: string): Promise<PermissionPreset> {
     const value = await this.provider.readCurrent(sessionId)
@@ -52,5 +54,5 @@ export class PermissionGatewayFacade implements PermissionGateway {
 }
 
 function isPermissionPreset(value: unknown): value is PermissionPreset {
-  return typeof value === 'string' && permissionPresets.has(value as PermissionPreset)
+  return typeof value === 'string' && permissionPresets.has(value)
 }

@@ -40,7 +40,7 @@ As of 2026-08-20, the official [`dsh` launcher source](https://github.com/deepse
 | Native Harness sessions/events | Native internally, not exported by a documented MCP server | No | Yes |
 | Harness plugins, tools, and sandbox | Native internally | No | Executed by Harness |
 | Provider/model/reasoning/preset selection | Available in Harness UI and APIs | Usually a small fixed model surface | Discovered from and selected through the Host |
-| Native permission presets | Internal Harness behavior | No workspace permission model | `read-only`, `workspace-write`, `danger-full-access` |
+| Native permission presets | Internal Harness behavior | No workspace permission model | `read-only`, `workspace-write`, `danger-full-access`, and native Auto review when enabled |
 | Long-running lifecycle | Operated inside Harness | Usually one request/response | Start, status, wait, steer, reply, cancel, reopen |
 | Durable monitoring and recovery | Harness-owned session history | Usually none | Relay identities, idempotency, reconciliation, and restart recovery |
 | Harness Web session link | Native UI | No | Returned and verifiable |
@@ -57,7 +57,7 @@ As of 2026-08-20, the official [`dsh` launcher source](https://github.com/deepse
 - Native Harness sessions and durable events instead of CLI output parsing.
 - Complete asynchronous lifecycle: start, status, wait, steer, reply, cancel, and reopen.
 - Provider, model, reasoning effort, agent preset, and native permission selection before the first task prompt.
-- Direct support for `read-only`, `workspace-write`, and `danger-full-access` Harness permissions.
+- Native Harness Auto review by default for delegated writes, with explicit `read-only`, `workspace-write`, and `danger-full-access` presets.
 - Ordered text and inline image prompts with bounded base64 validation.
 - Persistent run identities and recovery after the MCP server restarts.
 - Stable Harness Web session links, with explicit visible-page verification in the bundled Skill.
@@ -69,7 +69,7 @@ As of 2026-08-20, the official [`dsh` launcher source](https://github.com/deepse
 
 - Node.js `^22.19` or `>=24`.
 - Internal mode uses a Harness Web or Desktop Host bound to `127.0.0.1`. Relay 0.2.20 is verified on Harness `0.2.2-rc.5` and retains the `0.2.1-alpha.5` compatibility declaration. The `0.2.3-alpha.1` preview's npm distribution has missing Cordis exports, so compatibility checks used Cordis built from the matching Harness source tag. Harness `0.2.2-rc.5` and `0.2.3-alpha.1` require Node.js `>=24.9.0`.
-- Harness `0.2.3-alpha.4` requires Node.js `^24.22.3 || >=26.13.1` and moved the model catalog to `models/catalog`. This branch falls back to `session/modelCatalog` only when the Host lacks the new endpoint. If `doctor` connects but `list_capabilities` reports the old endpoint is unavailable, update Relay in the connected Host profile. Restart that Host once active tasks finish and use `list_capabilities` to verify the model list, default model and presets.
+- Harness `0.2.3-alpha.4` and `0.3.0-rc.3` require Node.js `^24.22.3 || >=26.13.1`. Harness moved the model catalog to `models/catalog` in `0.2.3-alpha.4`. Relay falls back to `session/modelCatalog` only when the Host lacks the new endpoint. If `doctor` connects but `list_capabilities` reports the old endpoint is unavailable, update Relay in the connected Host profile. Restart that Host once active tasks finish and use `list_capabilities` to verify the model list, default model and presets. [Harness 0.3.0-rc.3 release notes](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3)
 - Standalone compatibility mode requires a running DeepSeek Harness Web Host on loopback HTTP.
 - The target workspace must already be registered by Harness or be inside an explicitly configured allowed root.
 
@@ -170,7 +170,7 @@ The packaged `.mcp.json` must use the plugin-relative proxy entrypoint:
 
 Codex resolves `cwd: "."` against the installed plugin version root. Do not hard-code a development checkout or a versioned `%USERPROFILE%\.codex\plugins\cache\...` path, and do not register a duplicate server in user `config.toml`. Codex must start only `dsh-relay-proxy.mjs`: never point it at `dsh-relay-harness.mjs` (the internal Harness bundle), `dsh-relay.mjs` (a separate standalone control plane), or manually start another Harness Web. The proxy discovers the authority through `$DSH_HOME/plugins/dsh-relay/web/relay-endpoint.json`. When the recorded owner is provably dead and the loopback port is confirmed free, Relay 0.2.8+ can safely restart the exact launcher contract published by the previous embedded Host; an occupied or unprobeable port still fails closed. Client configuration never stores the bearer token.
 
-In a new Codex task, use `doctor → list_workspaces → list_capabilities`, then `start_review` for analysis or `start_run` with `workspace-write` when the user explicitly delegates implementation. Keep calling `wait_run` to a terminal state, consume `assistantText`, and verify the result. Invoke those operations only as native MCP tool calls from the installed plugin. Never generate a temporary `.tmp/harness-*-call.mjs` client or call/poll Relay through `node`, PowerShell, Python, or another shell: that bypasses managed background transport and can open visible console windows on Windows. If the tools are unavailable, repair or reinstall the plugin and start a new Codex task instead of using a shell fallback. When a user explicitly selects Harness or a Harness model to review or modify the current or named registered workspace, Harness is authorized to read that in-scope workspace itself. The calling task sends only the workspace, file/directory locations, review or implementation scope, acceptance criteria, and routing/permission metadata. Harness reads the named files from the authorized workspace. Both `read-only` and `workspace-write` forbid embedding source bodies, diffs, file dumps, encoded source, or repository archives in `task`, text `content`, `steer_run`, or `reply_run` arguments. Write permission changes what Harness may do, not how source is transferred. This does not authorize credentials, secrets, or unrelated paths.
+In a new Codex task, use `doctor → list_workspaces → list_capabilities`, then `start_review` for analysis or `start_run` with a declared `writeScope` when the user explicitly delegates implementation. Keep calling `wait_run` to a terminal state, consume `assistantText`, and verify the result. Invoke those operations only as native MCP tool calls from the installed plugin. Never generate a temporary `.tmp/harness-*-call.mjs` client or call/poll Relay through `node`, PowerShell, Python, or another shell: that bypasses managed background transport and can open visible console windows on Windows. If the tools are unavailable, repair or reinstall the plugin and start a new Codex task instead of using a shell fallback. When a user explicitly selects Harness or a Harness model to review or modify the current or named registered workspace, Harness is authorized to read that in-scope workspace itself. The calling task sends only the workspace, file/directory locations, review or implementation scope, acceptance criteria, and routing/permission metadata. Harness reads the named files from the authorized workspace. All permission modes forbid embedding source bodies, diffs, file dumps, encoded source, or repository archives in `task`, text `content`, `steer_run`, or `reply_run` arguments. Write permission changes what Harness may do, not how source is transferred. This does not authorize credentials, secrets, or unrelated paths.
 
 Restart Codex after installation and start a new Codex task so the new task loads the MCP server and Skill. In that task, ask:
 
@@ -198,7 +198,7 @@ Report the checks, missing dependencies, exact commands, and impact. Wait for my
 On the Harness side, install the internal bundle only with dsh plugin --profile web add harness-relay-mcp. Do not modify DeepSeek Harness source and do not add Relay as a Harness MCP client.
 On the Codex side, add the tonytanglab/deepseek-harness-relay-mcp repository marketplace and install deepseek-harness-relay@harness-relay.
 The Codex manifest must reference the packaged .mcp.json, which must run node ./dist/dsh-relay-proxy.mjs with cwd ".". Do not point it at dsh-relay-harness.mjs or dsh-relay.mjs, duplicate it in user config.toml, or manually start a second Harness Web. Let the proxy perform its guarded single-instance recovery when the recorded owner is dead.
-When I explicitly select Harness or a Harness model to review or modify the current or named registered workspace, let Harness read within that scope itself. Send only the workspace, file/directory locations, review or implementation scope, acceptance criteria, model, permission, and idempotency metadata. For both read-only and workspace-write, never place source bodies, diffs, file dumps, encoded source, or repository archives in task/content/steer_run/reply_run arguments. Use start_run + workspace-write only when I explicitly ask Harness to modify code; use start_review for ordinary review.
+When I explicitly select Harness or a Harness model to review or modify the current or named registered workspace, let Harness read within that scope itself. Send only the workspace, file/directory locations, review or implementation scope, acceptance criteria, model, permission, and idempotency metadata. Never place source bodies, diffs, file dumps, encoded source, or repository archives in task/content/steer_run/reply_run arguments. Use start_run with writeScope when I explicitly ask Harness to modify code. Use start_review for ordinary review.
 After installation, verify dsh --profile web --dump-config and codex plugin list, then remind me to restart Codex, create a new task, and run doctor and list_workspaces.
 If any command fails, stop and report the original error. Do not broaden permissions or delete existing configuration.
 ```
@@ -356,8 +356,9 @@ running ── status/wait/steer/cancel ──> succeeded | incomplete | failed 
 | `model` | With `provider` | Exact model ID returned by `list_capabilities`. |
 | `reasoningEffort` | No | Adapter-supported effort such as `low`, `high`, or `max`. |
 | `agentPreset` | No | Harness agent preset; selectable only for a fresh session. |
-| `permissionPreset` | No | Native permission preset; defaults to `read-only`. |
-| `confirmedDangerousPermission` | For full access | Must be `true` before `danger-full-access` is accepted. |
+| `writeScope` | For Auto review | Authorized write paths in the structured task scope. |
+| `permissionPreset` | No | Defaults to `auto` when `writeScope` declares write paths and `read-only` otherwise. |
+| `confirmedDangerousPermission` | For `danger-full-access` | Must be `true` before `danger-full-access` is accepted. |
 | `idempotencyKey` | Recommended | Stable caller key; a retry with the same request returns the original operation instead of resubmitting. |
 | `openBrowser` | No | Keep `false` unless the user explicitly asks to open the native session URL. |
 
@@ -387,8 +388,11 @@ Supported media types are PNG, JPEG, WebP, and GIF. Image bytes are forwarded to
 | Preset | Intended use |
 | --- | --- |
 | `read-only` | Review, diagnosis, research, comparison, and planning; task arguments contain only locations and scope. |
-| `workspace-write` | Implementation restricted to authorized workspace write paths; task arguments still contain only locations and scope, never source bodies. |
+| `auto` | Default for delegated writes. Harness reviews supported tool calls before approved tools execute with full host access. |
+| `workspace-write` | Explicitly select Harness workspace sandboxing for a write run. |
 | `danger-full-access` | Full Harness access; use only when the caller intentionally authorizes it. |
+
+In the target Harness profile's **Plugins** page, enable the built-in **Auto review** bundle. Check that `list_capabilities.permissionPresets` includes `auto`. If the integration is unavailable, Relay rejects the Auto run before creating a session. `reply_run` inherits its parent run's permission preset unless the caller specifies another preset.
 
 In embedded mode, DSH Relay activates the addressed Session when necessary, calls the native permission service directly, and confirms the resulting preset before submitting the first task prompt. A textual instruction is never treated as a permission boundary, and a permission preset never relaxes the path-reference-only task-transfer contract.
 

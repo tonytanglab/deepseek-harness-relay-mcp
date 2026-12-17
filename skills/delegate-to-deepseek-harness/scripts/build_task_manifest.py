@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 
 
-PERMISSION_MODES = ("read-only", "workspace-write", "danger-full-access")
+PERMISSION_MODES = ("read-only", "workspace-write", "danger-full-access", "auto")
 
 
 def parse_args() -> argparse.Namespace:

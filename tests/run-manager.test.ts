@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveConfig } from '../src/config.js'
+import { InProcessPermissionProvider, PermissionGatewayFacade } from '../src/permission-gateway/index.js'
 import { RelayFacade } from '../src/relay-broker/index.js'
+import { RelayStateStore } from '../src/state-store.js'
 
 test('selects the model, enforces read-only, then submits the task', async () => {
   const calls: Array<{ method: string; payload: Record<string, unknown>; rpcId: string }> = []
@@ -77,4 +79,66 @@ test('selects the model, enforces read-only, then submits the task', async () =>
   assert.equal(restored?.status, 'succeeded')
   assert.equal(restored?.task, '[prompt text not persisted]')
   assert.equal(restored?.taskPersisted, false)
+})
+
+test('defaults writes to native Auto review and restores the permission after completion', async () => {
+  const workspace = fileURLToPath(new URL('../', import.meta.url))
+  const config = resolveConfig({
+    DSH_RELAY_HOST_URL: 'http://127.0.0.1:3080/',
+    DSH_RELAY_STATE_FILE: join(tmpdir(), `dsh-relay-${randomUUID()}.json`),
+  })
+  const session = { preset: 'workspace-write' }
+  const permissionSelections: string[] = []
+  const permissionGateway = new PermissionGatewayFacade(new InProcessPermissionProvider(
+    () => session,
+    {
+      names: ['read-only', 'workspace-write', 'danger-full-access', 'auto'],
+      current: value => value.preset,
+      set(value, preset) {
+        permissionSelections.push(preset)
+        value.preset = preset
+      },
+    },
+  ))
+  let promptRpcId: string | undefined
+  const fakeFetch: typeof fetch = async (_input, init) => {
+    const { rpcId, method } = JSON.parse(String(init?.body)) as { rpcId: string; method: string }
+    let value: unknown
+    switch (method) {
+      case 'host.describe': value = {}; break
+      case 'workspace.list': value = { items: [{ workspaceId: 'workspace-1', path: workspace, sessionIds: [] }] }; break
+      case 'session.create': value = { sessionId: 'session-1', agentPreset: 'standard' }; break
+      case 'session.prompt':
+        assert.equal(session.preset, 'auto')
+        promptRpcId = rpcId
+        value = { accepted: true, messageId: 'message-1' }
+        break
+      case 'session.history':
+        value = { hasMore: false, events: promptRpcId === undefined ? [] : [
+          { event: { type: 'user/message', seq: 1, time: 1, data: { id: 'message-1', source: { kind: 'user', rpcId: promptRpcId } } } },
+          { event: { type: 'assistant/message', seq: 2, time: 2, data: { message: { content: 'done' } } } },
+          { event: { type: 'turn/end', seq: 3, time: 3, data: { reason: { kind: 'completed' } } } },
+        ] }
+        break
+      case 'session.list': value = { items: [{ sessionId: 'session-1', running: false }] }; break
+      default: throw new Error(`unexpected method: ${method}`)
+    }
+    return new Response(JSON.stringify({ rpcId, result: { ok: true, value } }))
+  }
+  const relay = new RelayFacade(config, fakeFetch, undefined, { permissionGateway })
+  const run = await relay.startRun({
+    workspace,
+    task: 'write',
+    reviewTargets: ['output.txt'],
+    contextReadScope: ['.'],
+    writeScope: ['output.txt'],
+  })
+  assert.equal(run.permissionPreset, 'auto')
+  assert.equal(run.status, 'succeeded')
+  assert.deepEqual(permissionSelections, ['auto', 'workspace-write'])
+  const recovered = new RelayFacade(config, fakeFetch)
+  assert.equal((await recovered.listRuns())[0]?.permissionPreset, 'auto')
+  const saved = await new RelayStateStore(config.stateFile).load()
+  assert.equal(saved?.permissionLeases[0]?.grantedPermission, 'auto')
+  assert.equal(saved?.permissionLeases[0]?.state, 'released')
 })

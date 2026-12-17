@@ -65,6 +65,22 @@ test('rejects danger-full-access before any Host call without explicit confirmat
   assert.equal(calls, 0)
 })
 
+test('rejects the default write preset when native Auto review is unavailable', async () => {
+  const relay = new RelayFacade(resolveConfig({
+    DSH_RELAY_HOST_URL: 'http://127.0.0.1:3080/',
+    DSH_RELAY_STATE_FILE: join(tmpdir(), `dsh-relay-${randomUUID()}.json`),
+  }), async () => {
+    assert.fail('unavailable Auto review must be rejected before contacting the Host')
+  })
+  await assert.rejects(relay.startRun({
+    workspace,
+    task: 'write',
+    reviewTargets: ['output.txt'],
+    contextReadScope: ['.'],
+    writeScope: ['output.txt'],
+  }), { code: 'PERMISSION_UNAVAILABLE', message: /Enable Auto review/ })
+})
+
 function response(rpcId: string, value: unknown): Response {
   return new Response(JSON.stringify({ rpcId, result: { ok: true, value } }), {
     status: 200,

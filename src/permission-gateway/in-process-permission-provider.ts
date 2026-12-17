@@ -7,6 +7,7 @@ import {
 
 /** Structural view of Harness's native PermissionPresetService. */
 export interface InProcessPermissionPresetPort<TSession> {
+  readonly names?: readonly string[]
   current(session: TSession): string
   set(session: TSession, preset: string): void
 }
@@ -21,6 +22,10 @@ export class InProcessPermissionProvider<TSession> implements PermissionProvider
     private readonly resolveSession: (sessionId: string) => TSession | undefined | Promise<TSession | undefined>,
     private readonly presets: InProcessPermissionPresetPort<TSession>,
   ) {}
+
+  listPresets(): readonly string[] | undefined {
+    return this.presets.names
+  }
 
   async readCurrent(sessionId: string): Promise<unknown> {
     const session = await this.requireSession(sessionId)

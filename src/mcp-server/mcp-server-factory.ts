@@ -10,6 +10,7 @@ import { MCP_SERVER_ID, PRODUCT_DISPLAY_NAME } from '../product-identity/index.j
 import { RelayError, type RelayFacade } from '../relay-broker/index.js'
 import { CLIENT_NAMES, ClientSetupFacade } from '../setup/index.js'
 import type { DoctorFacts, SetupRequest } from '../setup/index.js'
+import { PERMISSION_PRESETS } from '../types.js'
 import { withHostPollContract } from './host-poll-contract.js'
 import { InteractionError, type InteractionResponse } from '../user-interactions/index.js'
 
@@ -109,7 +110,7 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
       model: z.string().trim().min(1).optional(),
       reasoningEffort: z.string().trim().min(1).optional(),
       agentPreset: z.string().trim().min(1).optional(),
-      permissionPreset: z.enum(['read-only', 'workspace-write', 'danger-full-access']).optional(),
+      permissionPreset: z.enum(PERMISSION_PRESETS).optional().describe('With a declared writeScope, the default is native Harness Auto review (auto). Approved tools have full host access. Without a writeScope, the default is read-only.'),
       confirmedDangerousPermission: z.boolean().default(false),
       idempotencyKey,
       openBrowser,
@@ -296,7 +297,7 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
       provider: z.string().trim().min(1).optional(),
       model: z.string().trim().min(1).optional(),
       reasoningEffort: z.string().trim().min(1).optional(),
-      permissionPreset: z.enum(['read-only', 'workspace-write', 'danger-full-access']).optional(),
+      permissionPreset: z.enum(PERMISSION_PRESETS).optional().describe('Defaults to the parent run permission preset.'),
       confirmedDangerousPermission: z.boolean().default(false),
       idempotencyKey,
       openBrowser,
@@ -451,7 +452,7 @@ const runSummaryOutputSchema = {
   provider: z.string().optional(),
   model: z.string().optional(),
   reasoningEffort: z.string().optional(),
-  permissionMode: z.enum(['read-only', 'workspace-write', 'danger-full-access']),
+  permissionMode: z.enum(PERMISSION_PRESETS),
   startedAt: z.string(),
   updatedAt: z.string(),
   finishedAt: z.string().optional(),

@@ -33,6 +33,7 @@
       "types": "./dist/types/index.d.ts",
       "default": "./dist/dsh-relay.mjs"
     },
+    "./client": "./dist/dsh-relay-client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -55,6 +56,8 @@
     "dist/dsh-relay-proxy.mjs.map",
     "dist/dsh-relay-harness.mjs",
     "dist/dsh-relay-harness.mjs.map",
+    "dist/dsh-relay-client.js",
+    "dist/dsh-relay-client.js.map",
     "dist/types/",
     "cordis.patch.yml",
     "skills/",
@@ -135,6 +138,14 @@
     }
   },
   "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     }

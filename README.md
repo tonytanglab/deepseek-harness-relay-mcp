@@ -476,7 +476,9 @@ Each run returns a native URL in this form:
 http://127.0.0.1:3080/?sessionId=<session-id>
 ```
 
-An HTTP 200 response proves only that the Host answered; it does not prove that a very large live transcript finished rendering. The bundled Skill keeps Harness headless and shares the returned session URL as a clickable link. It calls `open_run` and verifies the visible workspace and session only when the user explicitly asks to open or show the page. Harness may normalize the address bar back to the Host root while retaining the selected session.
+The updated Harness-side Relay bundle selects the linked session as soon as the Web client loads its session and workspace lists. Previously shared URLs work after the bundle is updated and the Host is restarted. Use a browser signed in to that Harness Web profile. If the browser asks you to sign in, reopen the link after signing in.
+
+To verify a link, check that the browser displays the requested conversation. The bundled Skill shares the link without opening a browser by default. It calls `open_run` and checks the visible session when the user asks to see the page.
 
 ## Configuration
 

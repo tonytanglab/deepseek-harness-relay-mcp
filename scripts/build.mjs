@@ -10,6 +10,7 @@ import { readJsonFileStrict } from './strict-utf8.mjs'
 const repoRoot = fileURLToPath(new URL('../', import.meta.url))
 const dist = join(repoRoot, 'dist')
 const { version } = await readJsonFileStrict(new URL('../version.json', import.meta.url))
+const { name: packageName } = await readJsonFileStrict(new URL('../package.json', import.meta.url))
 const staging = join(repoRoot, `.build-staging-${process.pid}-${randomUUID()}`)
 const lockPath = join(repoRoot, '.build-lock')
 const common = {
@@ -47,6 +48,18 @@ try {
         '@deepseek-ai/cordis',
         '@deepseek-ai/schemastery',
       ],
+    }),
+    build({
+      ...common,
+      platform: 'browser',
+      target: 'es2022',
+      format: 'iife',
+      globalName: 'relayClient',
+      entryPoints: [fileURLToPath(new URL('../src/harness-client.ts', import.meta.url))],
+      outfile: join(staging, 'dsh-relay-client.js'),
+      // Harness serves client plugins as lazy factories through its browser module loader.
+      banner: { js: `window.__ModuleLoader__.load({ id: ${JSON.stringify(packageName)}, factory: () => {` },
+      footer: { js: 'return relayClient\n} })' },
     }),
   ])
   await run(process.execPath, [

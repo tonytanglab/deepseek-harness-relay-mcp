@@ -60,7 +60,7 @@ Harness Relay MCP 是独立的第三方项目，并非由 DeepSeek AI 开发、�
 - 委派写入任务时默认使用 Harness 原生自动审查，也支持显式指定 `read-only`、`workspace-write`、`danger-full-access`。
 - 支持有序文本和内联图片提示词，并对 base64 和大小进行有界校验。
 - 持久保存运行标识，MCP Server 重启后可恢复监控。
-- 返回稳定的 Harness Web 会话链接；随附 Skill 会在分享前验证页面确实可见。
+- 返回可直接打开指定会话的 Harness Web 链接。
 - 兼容 Codex、Claude Code、OpenCode、Cursor、Google Antigravity 及其他符合标准的 MCP 客户端。
 - 内部 bundle 使用 Harness 0.1.2 的直接 Typert Gateway 和原生权限服务；外部 Agent 通过认证 HTTP 或无状态 stdio proxy 调用。
 - 保留独立 `dsh-relay` 模式用于旧版 Harness 和显式回滚。
@@ -485,7 +485,9 @@ embedded Host 还会发布不含凭据的启动契约，仅记录绝对 Node/dsh
 http://127.0.0.1:3080/?sessionId=<session-id>
 ```
 
-HTTP 200 只能证明 Host 已响应，不能证明超长实时对话已经完成浏览器渲染。随附 Skill 默认保持 Harness 无弹窗运行并直接分享可点击的会话链接；仅当用户明确要求打开或显示页面时才调用 `open_run` 并验证可见的工作区和会话。Harness 成功选择会话后可能把地址栏规范化回 Host 根地址，但选中的会话仍然保持不变。
+更新后的 Harness 侧 Relay bundle 会在 Web 客户端加载会话和工作区列表后打开链接指定的会话。更新 bundle 并重启 Host 后，之前分享的链接也可直接使用。请在已登录对应 Harness Web profile 的浏览器中打开链接。如果页面要求登录，登录后重新打开链接。
+
+验收链接时，以浏览器实际显示目标会话为准。随附 Skill 默认直接分享链接，用户要求查看页面时才调用 `open_run` 并检查显示的会话。
 
 ## 配置
 

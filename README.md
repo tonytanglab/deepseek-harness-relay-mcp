@@ -57,7 +57,7 @@ As of 2026-08-20, the official [`dsh` launcher source](https://github.com/deepse
 - Native Harness sessions and durable events instead of CLI output parsing.
 - Complete asynchronous lifecycle: start, status, wait, steer, reply, cancel, and reopen.
 - Provider, model, reasoning effort, agent preset, and native permission selection before the first task prompt.
-- Native Harness Auto review by default for delegated writes, with explicit `read-only`, `workspace-write`, and `danger-full-access` presets.
+- Native Harness Auto review (`auto`) by default for both `start_run` and `start_review`, with explicit `read-only`, `workspace-write`, and primary-delegator on-demand `danger-full-access` presets.
 - Ordered text and inline image prompts with bounded base64 validation.
 - Persistent run identities and recovery after the MCP server restarts.
 - Stable Harness Web session links, with explicit visible-page verification in the bundled Skill.
@@ -356,9 +356,9 @@ running ── status/wait/steer/cancel ──> succeeded | incomplete | failed 
 | `model` | With `provider` | Exact model ID returned by `list_capabilities`. |
 | `reasoningEffort` | No | Adapter-supported effort such as `low`, `high`, or `max`. |
 | `agentPreset` | No | Harness agent preset; selectable only for a fresh session. |
-| `writeScope` | For Auto review | Authorized write paths in the structured task scope. |
-| `permissionPreset` | No | Defaults to `auto` when `writeScope` declares write paths and `read-only` otherwise. |
-| `confirmedDangerousPermission` | For `danger-full-access` | Must be `true` before `danger-full-access` is accepted. |
+| `writeScope` | Optional (`workspace-write` structured scope) | Authorized write paths in the structured task scope; forbidden for `read-only`, optional for `auto` and `danger-full-access`. |
+| `permissionPreset` | No | Defaults to `auto` on both `start_run` and `start_review` (pass `read-only` explicitly for strict read-only, or `workspace-write` for workspace sandboxing). |
+| `confirmedDangerousPermission` | For `danger-full-access` | Must be `true` as an explicit opt-in safeguard; the primary delegating agent may set it on demand when full host access is required within the authorized task. |
 | `idempotencyKey` | Recommended | Stable caller key; a retry with the same request returns the original operation instead of resubmitting. |
 | `openBrowser` | No | Keep `false` unless the user explicitly asks to open the native session URL. |
 
@@ -387,12 +387,12 @@ Supported media types are PNG, JPEG, WebP, and GIF. Image bytes are forwarded to
 
 | Preset | Intended use |
 | --- | --- |
-| `read-only` | Review, diagnosis, research, comparison, and planning; task arguments contain only locations and scope. |
-| `auto` | Default for delegated writes. Harness reviews supported tool calls before approved tools execute with full host access. |
+| `auto` | Default for both `start_run` and `start_review`, with or without `writeScope`. Harness reviews supported tool calls before approved tools execute with full host access. |
+| `read-only` | Explicitly select strict read-only mode for review, diagnosis, research, comparison, and planning; task arguments contain only locations and scope. |
 | `workspace-write` | Explicitly select Harness workspace sandboxing for a write run. |
-| `danger-full-access` | Full Harness access; use only when the caller intentionally authorizes it. |
+| `danger-full-access` | Full Harness access. Keep `confirmedDangerousPermission: true` as the opt-in safeguard; the primary delegating agent may escalate on demand when full host access is genuinely needed within the authorized task. |
 
-In the target Harness profile's **Plugins** page, enable the built-in **Auto review** bundle. Check that `list_capabilities.permissionPresets` includes `auto`. If the integration is unavailable, Relay rejects the Auto run before creating a session. `reply_run` inherits its parent run's permission preset unless the caller specifies another preset.
+In the target Harness profile's **Plugins** page, enable the built-in **Auto review** bundle. Check that `list_capabilities.permissionPresets` includes `auto`. If the integration is unavailable, Relay rejects default `auto` runs before creating a session and instructs the caller to enable Auto review or pass an explicit `permissionPreset`. `reply_run` inherits its parent run's permission preset unless the caller specifies another preset.
 
 In embedded mode, DSH Relay activates the addressed Session when necessary, calls the native permission service directly, and confirms the resulting preset before submitting the first task prompt. A textual instruction is never treated as a permission boundary, and a permission preset never relaxes the path-reference-only task-transfer contract.
 
@@ -415,7 +415,7 @@ For `start_review`, the exact `provider`, exact `model`, and `authorizationBasis
 | `stop_service` | Detach Relay state without stopping Harness. |
 | `list_capabilities` | List provider/model/reasoning and agent preset choices plus native permission modes. |
 | `start_run` | Create or reuse a session and submit a tracked task. |
-| `start_review` | Submit a native `read-only` task with separate review-target and supporting-read scopes. |
+| `start_review` | Submit a review task defaulting to native `auto` (pass `permissionPreset: "read-only"` for strict read-only, or `danger-full-access` with `confirmedDangerousPermission: true` on demand) with separate review-target and supporting-read scopes. |
 | `steer_run` | Insert a correction into an active run. |
 | `get_run` | Read and reconcile one run; the preferred run-status entry point. |
 | `get_run_summary` | Project a run into stable status, model, permission, elapsed-time, and next-action fields. |
@@ -508,7 +508,7 @@ Only loopback HTTP Hosts are accepted. Workspace paths are resolved through the 
 
 - Harness Relay MCP does not read or store Harness credentials.
 - The existing Harness Host remains authoritative for models, permissions, sessions, attachments, and task execution.
-- The default permission preset is `read-only`.
+- The default permission preset for `start_run` and `start_review` is native Harness Auto review (`auto`); callers may pass `read-only` explicitly for strict read-only runs, and the primary delegating agent may escalate on demand to `danger-full-access` with `confirmedDangerousPermission: true` when full host access is genuinely needed within the authorized task. Materially destructive, irreversible, credential-sensitive, or out-of-scope external actions still require explicit user confirmation.
 - Without explicit roots, the Harness workspace registry is the routing authority; configured roots remain a stricter local boundary when present.
 - `stop_service` never stops Harness or deletes a session.
 - Harness findings are evidence; the calling agent remains responsible for final verification and high-stakes decisions.

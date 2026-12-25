@@ -109,6 +109,27 @@ test('structured scope rejects traversal and writes in read-only mode', () => {
     }), /writeScope must be empty/u)
     assert.throws(() => resolveTaskScope({
       workspace,
+      task: 'edit',
+      reviewTargets: ['plan.md'],
+      contextReadScope: ['.'],
+      permissionPreset: 'workspace-write',
+    }), /writeScope is required for a structured workspace-write task scope/u)
+    assert.deepEqual(resolveTaskScope({
+      workspace,
+      task: 'inspect',
+      reviewTargets: ['plan.md'],
+      contextReadScope: ['.'],
+    })?.writeScope, [])
+    assert.deepEqual(resolveTaskScope({
+      workspace,
+      task: 'full access inspect',
+      reviewTargets: ['plan.md'],
+      contextReadScope: ['.'],
+      permissionPreset: 'danger-full-access',
+      confirmedDangerousPermission: true,
+    })?.writeScope, [])
+    assert.throws(() => resolveTaskScope({
+      workspace,
       task: 'review',
       reviewTargets: ['docs/plan.md'],
       contextReadScope: ['src'],

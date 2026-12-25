@@ -27,7 +27,7 @@ test('does not restore a reused-session permission after the prompt was accepted
     return response(request.rpcId, value)
   })
   await relay.startService({ workspace })
-  await assert.rejects(relay.startRun({ workspace, sessionId: 'session-1', task: 'review' }), /HTTP 503/)
+  await assert.rejects(relay.startRun({ workspace, sessionId: 'session-1', task: 'review', permissionPreset: 'read-only' }), /HTTP 503/)
   assert.deepEqual(commands, ['/permission read-only'])
 })
 
@@ -49,7 +49,7 @@ test('restores a reused-session permission after definitive prompt rejection', a
     return response(request.rpcId, value)
   })
   await relay.startService({ workspace })
-  const run = await relay.startRun({ workspace, sessionId: 'session-1', task: 'review' })
+  const run = await relay.startRun({ workspace, sessionId: 'session-1', task: 'review', permissionPreset: 'read-only' })
   assert.equal(run.promptAdmission, 'rejected')
   assert.equal(run.status, 'failed')
   assert.deepEqual(commands, ['/permission read-only', '/permission workspace-write'])
@@ -78,7 +78,7 @@ test('reconciles an uncertain steer by its durable rpcId', async () => {
     }
     return response(request.rpcId, value)
   })
-  const run = await relay.startRun({ workspace, task: 'review' })
+  const run = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   let operationId = ''
   try {
     await relay.steerRun(run.runId, { task: 'focus', idempotencyKey: 'uncertain-steer' })
@@ -108,7 +108,7 @@ test('rolls back cancelRequested after a definitive cancellation rejection', asy
     }
     return response(request.rpcId, value)
   })
-  const run = await relay.startRun({ workspace, task: 'review' })
+  const run = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   await assert.rejects(relay.cancelRun(run.runId, 'cancel-rejected'), /CANCEL_REJECTED/)
   assert.equal((await relay.getRun(run.runId)).cancelRequested, false)
 })
@@ -166,7 +166,7 @@ test('marks a silent running session for attention and resumes after durable pro
     }
     return response(request.rpcId, value)
   })
-  const run = await relay.startRun({ workspace, task: 'long task' })
+  const run = await relay.startRun({ workspace, task: 'long task', permissionPreset: 'read-only' })
   await new Promise(resolve => setTimeout(resolve, 1_050))
   const stalled = await relay.getRun(run.runId)
   assert.equal(stalled.status, 'needs_attention')
@@ -260,7 +260,7 @@ test('resumes a prepared persisted run with the original prompt rpcId', async ()
   }), { encoding: 'utf8' })
   const recent = new RelayFacade(config(stateFile), async () => { throw new Error('Fresh replay must not call Harness') })
   await assert.rejects(
-    recent.startRun({ workspace, task: 'review', idempotencyKey: 'prepared-replay' }),
+    recent.startRun({ workspace, task: 'review', permissionPreset: 'read-only', idempotencyKey: 'prepared-replay' }),
     (error: unknown) => error instanceof RelayError && error.code === 'OPERATION_IN_PROGRESS',
   )
   const abandoned = JSON.parse(await readFile(stateFile, { encoding: 'utf8' })) as {
@@ -282,7 +282,7 @@ test('resumes a prepared persisted run with the original prompt rpcId', async ()
     }
     return response(call.rpcId, value)
   })
-  const resumed = await relay.startRun({ workspace, task: 'review', idempotencyKey: 'prepared-replay' })
+  const resumed = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only', idempotencyKey: 'prepared-replay' })
   assert.deepEqual(promptRpcIds, [rpcId])
   assert.equal(resumed.promptAdmission, 'accepted')
   assert.equal(resumed.promptMessageId, 'replayed-message')

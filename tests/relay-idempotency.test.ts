@@ -39,7 +39,7 @@ test('replays start_run by idempotency key without submitting a second prompt', 
     DSH_RELAY_ALLOWED_WORKSPACE_ROOTS: workspace,
     DSH_RELAY_STATE_FILE: stateFile,
   }), fakeFetch)
-  const request = { workspace, task: 'review', idempotencyKey: 'same-request' }
+  const request = { workspace, task: 'review', permissionPreset: 'read-only' as const, idempotencyKey: 'same-request' }
   const first = await relay.startRun(request)
   const replay = await relay.startRun(request)
   assert.equal(promptCalls, 1)
@@ -65,7 +65,7 @@ test('rejects danger-full-access before any Host call without explicit confirmat
   assert.equal(calls, 0)
 })
 
-test('rejects the default write preset when native Auto review is unavailable', async () => {
+test('rejects the default auto preset without writeScope when native Auto review is unavailable', async () => {
   const relay = new RelayFacade(resolveConfig({
     DSH_RELAY_HOST_URL: 'http://127.0.0.1:3080/',
     DSH_RELAY_STATE_FILE: join(tmpdir(), `dsh-relay-${randomUUID()}.json`),
@@ -74,11 +74,8 @@ test('rejects the default write preset when native Auto review is unavailable', 
   })
   await assert.rejects(relay.startRun({
     workspace,
-    task: 'write',
-    reviewTargets: ['output.txt'],
-    contextReadScope: ['.'],
-    writeScope: ['output.txt'],
-  }), { code: 'PERMISSION_UNAVAILABLE', message: /Enable Auto review/ })
+    task: 'inspect',
+  }), { code: 'PERMISSION_UNAVAILABLE', message: /Enable Auto review.*explicitly pass permissionPreset/ })
 })
 
 function response(rpcId: string, value: unknown): Response {

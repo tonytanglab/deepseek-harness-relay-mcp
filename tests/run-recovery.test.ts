@@ -49,7 +49,7 @@ test('persists the rpcId before submitting the prompt', async () => {
     DSH_RELAY_ALLOWED_WORKSPACE_ROOTS: workspace,
     DSH_RELAY_STATE_FILE: stateFile,
   }), fakeFetch)
-  const snapshot = await relay.startRun({ workspace, task: 'review' })
+  const snapshot = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   assert.equal(snapshot.promptAdmission, 'accepted')
   assert.equal(snapshot.status, 'running')
 })
@@ -88,10 +88,10 @@ test('reserves a reused session before asynchronous setup', async () => {
     DSH_RELAY_STATE_FILE: stateFile,
   }), fakeFetch)
   await relay.startService({ workspace })
-  const first = relay.startRun({ workspace, sessionId: 'session-1', task: 'first' })
+  const first = relay.startRun({ workspace, sessionId: 'session-1', task: 'first', permissionPreset: 'read-only' })
   await permissionEntered
   await assert.rejects(
-    relay.startRun({ workspace, sessionId: 'session-1', task: 'second' }),
+    relay.startRun({ workspace, sessionId: 'session-1', task: 'second', permissionPreset: 'read-only' }),
     /session already has an active DSH Relay run/,
   )
   releasePermission()

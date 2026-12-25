@@ -46,7 +46,7 @@ def parse_args() -> argparse.Namespace:
         default=[],
         help="Relative path Harness may modify; repeatable and valid only for a write-capable mode",
     )
-    parser.add_argument("--permission-mode", choices=PERMISSION_MODES, default="read-only")
+    parser.add_argument("--permission-mode", choices=PERMISSION_MODES, default="auto")
     return parser.parse_args()
 
 
@@ -91,8 +91,8 @@ def main() -> int:
 
     if args.permission_mode == "read-only" and args.write_path:
         raise ValueError("--write-path is forbidden in read-only mode")
-    if args.permission_mode != "read-only" and not args.write_path:
-        raise ValueError("write-capable modes require at least one --write-path")
+    if args.permission_mode == "workspace-write" and not args.write_path:
+        raise ValueError("workspace-write mode requires at least one --write-path")
 
     review_targets = normalize_locations(root, args.paths, must_exist=True)
     context_read_scope = normalize_locations(root, args.context_path, must_exist=True)

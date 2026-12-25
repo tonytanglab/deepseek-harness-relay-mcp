@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 0.2.23
+
+### 2026-12-25
+
+- `start_run` 与 `start_review` 在省略 `permissionPreset` 时全部默认使用 Harness 原生自动审查 `auto`，不再要求必须提供 `writeScope`。当宿主未启用 `auto` 时，Relay 在创建会话前返回 `PERMISSION_UNAVAILABLE` 并提示启用自动审查或显式指定 `permissionPreset`。
+- `start_review` 新增可选 `permissionPreset`（默认 `auto`，严格只读时显式传 `read-only`）和 `confirmedDangerousPermission`。
+- 保留 `confirmedDangerousPermission: true` 作为防误触显式标记，并在 MCP 工具说明、`SKILL.md` 及文档中明确主分配方（调用方 Agent）在任务确实需要完整主机权限时可按需自主通过 `start_run`、`start_review` 或 `reply_run` 提权至 `danger-full-access`（同时传入 `confirmedDangerousPermission: true`），破坏性、不可逆、凭据敏感或越界外部操作仍须经用户确认。
+- `build_task_manifest.py` 默认 `--permission-mode` 调整为 `auto`，且仅 `workspace-write` 强制要求 `--write-path`。
+
 ## 0.2.22
 
 ### 2026-12-25

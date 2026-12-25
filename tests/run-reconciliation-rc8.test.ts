@@ -17,7 +17,7 @@ test('reconciles an rc.8 completed turn while session.list is stale running and 
   const fixture = createFixture(() => completeHistory(fixture.promptRpcId))
   const relay = new RelayFacade(config(stateFile), fixture.fetch)
 
-  const completed = await relay.startRun({ workspace, task: 'review' })
+  const completed = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   assert.equal(completed.status, 'succeeded')
   assert.equal(completed.assistantText, 'A\n\nB\n\nC\n\nD')
   assert.equal(completed.assistantTextTruncated, false)
@@ -38,7 +38,7 @@ test('keeps a steer turn in the owning run and consumes its final assistant mess
     : steeredHistory(fixture.promptRpcId, fixture.steerRpcId))
   const relay = new RelayFacade(config(join(stateDirectory, 'state.json')), fixture.fetch)
 
-  const initial = await relay.startRun({ workspace, task: 'review' })
+  const initial = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   assert.equal(initial.status, 'running')
   const steer = await relay.steerRun(initial.runId, { task: 'focus', idempotencyKey: 'steer-once' }) as {
     accepted: boolean
@@ -65,7 +65,7 @@ test('retains a final assistant message that appears after an earlier progress-o
   }, () => historyRead === 1)
   const relay = new RelayFacade(config(join(stateDirectory, 'state.json')), fixture.fetch)
 
-  const initial = await relay.startRun({ workspace, task: 'review' })
+  const initial = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   assert.equal(initial.status, 'running')
   const completed = await relay.getRun(initial.runId)
   assert.equal(completed.status, 'succeeded')
@@ -78,7 +78,7 @@ test('maps a completed interrupted assistant surface to incomplete with an actio
   const fixture = createFixture(() => interruptedHistory(fixture.promptRpcId))
   const relay = new RelayFacade(config(join(stateDirectory, 'state.json')), fixture.fetch)
 
-  const run = await relay.startRun({ workspace, task: 'review' })
+  const run = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   assert.equal(run.status, 'incomplete')
   assert.equal(run.assistantText, 'partial answer')
   assert.match(run.warnings.join('\n'), /interrupted/u)
@@ -90,7 +90,7 @@ test('replaying a steer idempotency key does not submit a second steer', async (
   const fixture = createFixture(() => runningHistory(fixture.promptRpcId))
   const relay = new RelayFacade(config(join(stateDirectory, 'state.json')), fixture.fetch)
 
-  const run = await relay.startRun({ workspace, task: 'review' })
+  const run = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   const first = await relay.steerRun(run.runId, { task: 'focus', idempotencyKey: 'same-steer' }) as { accepted: boolean; operationId: string }
   const second = await relay.steerRun(run.runId, { task: 'focus', idempotencyKey: 'same-steer' }) as { accepted: boolean; replayed?: boolean; operationId: string }
   assert.equal(first.accepted, true)
@@ -108,7 +108,7 @@ test('a persisted running snapshot is promoted by durable terminal history after
     ? completeHistory(fixture.promptRpcId)
     : runningHistory(fixture.promptRpcId))
   const first = new RelayFacade(config(join(stateDirectory, 'state.json')), fixture.fetch)
-  const running = await first.startRun({ workspace, task: 'review' })
+  const running = await first.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   assert.equal(running.status, 'running')
 
   terminal = true

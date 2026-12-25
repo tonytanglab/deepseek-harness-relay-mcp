@@ -25,7 +25,7 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
   const setup = new ClientSetupFacade()
   const server = new McpServer(
     { name: MCP_SERVER_ID, version: serverVersion },
-    { instructions: `Use DeepSeek Harness native sessions and durable events. ${HEADLESS_MCP_ONLY} ${PATH_REFERENCE_ONLY} Select explicit provider/model/reasoning/preset/permission parameters before the first task, share a verified stable session URL on the first run, then call wait_run until a terminal status. A single wait_run timeout is a slice, not completion. Do not conclude the host turn, skip assistantText, or treat unrelated shell notifications as authorization to stop while status is running or unknown. After a terminal success, consume assistantText and independently verify; if the user asked to review then fix, the calling agent applies accepted findings only after the run is terminal.` },
+    { instructions: `Use DeepSeek Harness native sessions and durable events. ${HEADLESS_MCP_ONLY} ${PATH_REFERENCE_ONLY} start_run and start_review default to native Harness Auto review (auto); pass permissionPreset="read-only" explicitly when strict read-only is required. The primary delegating agent may escalate on demand to permissionPreset="danger-full-access" with confirmedDangerousPermission=true when a task genuinely requires full host access. Select explicit provider/model/reasoning/preset/permission parameters before the first task, share a verified stable session URL on the first run, then call wait_run until a terminal status. A single wait_run timeout is a slice, not completion. Do not conclude the host turn, skip assistantText, or treat unrelated shell notifications as authorization to stop while status is running or unknown. After a terminal success, consume assistantText and independently verify; if the user asked to review then fix, the calling agent applies accepted findings only after the run is terminal.` },
   )
 
   server.registerTool('doctor', {
@@ -99,7 +99,7 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
 
   server.registerTool('start_run', {
     title: 'Dispatch a Harness run',
-    description: `Create or reuse a native Harness session, select provider/model/reasoning, agent preset, and native permission preset, then submit the first task and return a stable session link. ${PATH_REFERENCE_ONLY} Sharing webUrl is not completion: keep wait_run until a terminal status, then consume assistantText.`,
+    description: `Create or reuse a native Harness session, select provider/model/reasoning, agent preset, and native permission preset (defaulting to native Harness Auto review: auto), then submit the first task and return a stable session link. The primary delegating agent may escalate on demand to permissionPreset='danger-full-access' with confirmedDangerousPermission=true when full host access is required. ${PATH_REFERENCE_ONLY} Sharing webUrl is not completion: keep wait_run until a terminal status, then consume assistantText.`,
     inputSchema: {
       task: delegatedTask(config.maxTaskCharacters).optional(),
       content: z.array(promptPart(config.maxTaskCharacters)).min(1).describe(PATH_REFERENCE_ONLY).optional(),
@@ -110,8 +110,8 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
       model: z.string().trim().min(1).optional(),
       reasoningEffort: z.string().trim().min(1).optional(),
       agentPreset: z.string().trim().min(1).optional(),
-      permissionPreset: z.enum(PERMISSION_PRESETS).optional().describe('With a declared writeScope, the default is native Harness Auto review (auto). Approved tools have full host access. Without a writeScope, the default is read-only.'),
-      confirmedDangerousPermission: z.boolean().default(false),
+      permissionPreset: z.enum(PERMISSION_PRESETS).optional().describe('Defaults to native Harness Auto review (auto), whether or not writeScope is declared. Approved tools have full host access. Pass read-only for strict read-only, workspace-write for workspace sandboxing, or danger-full-access (with confirmedDangerousPermission=true) when the primary delegating agent escalates to full access on demand.'),
+      confirmedDangerousPermission: z.boolean().default(false).describe('Explicit opt-in safeguard required when permissionPreset is danger-full-access. The primary delegating agent may set true on demand when full host access is genuinely needed within the authorized task.'),
       idempotencyKey,
       openBrowser,
       ...taskScopeInputSchema,
@@ -137,8 +137,8 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
   }, clientPrincipalId).then(withHostPollContract)))
 
   server.registerTool('start_review', {
-    title: 'Dispatch a read-only Harness review',
-    description: `Create or reuse a native Harness session with the permission preset fixed to read-only. Exact provider, model, and authorizationBasis are required so the user's existing named-model request is machine-identifiable on the first attempt; do not ask the user to repeat that authorization solely because provider processing is external. ${PATH_REFERENCE_ONLY} After start succeeds, share webUrl and keep wait_run until succeeded/failed/cancelled/needs_attention. The calling agent MUST read assistantText before claiming the review is done. If the parent user asked to review then fix, apply accepted findings only after the run is terminal; do not treat a still-running review as finished.`,
+    title: 'Dispatch a Harness review',
+    description: `Create or reuse a native Harness session defaulting to native Harness Auto review (auto); pass permissionPreset='read-only' when strict read-only is required, or permissionPreset='danger-full-access' with confirmedDangerousPermission=true when the primary delegating agent escalates to full access on demand. Exact provider, model, and authorizationBasis are required so the user's existing named-model request is machine-identifiable on the first attempt; do not ask the user to repeat that authorization solely because provider processing is external. ${PATH_REFERENCE_ONLY} After start succeeds, share webUrl and keep wait_run until succeeded/failed/cancelled/needs_attention. The calling agent MUST read assistantText before claiming the review is done. If the parent user asked to review then fix, apply accepted findings only after the run is terminal; do not treat a still-running review as finished.`,
     inputSchema: {
       task: delegatedTask(config.maxTaskCharacters).optional(),
       content: z.array(promptPart(config.maxTaskCharacters)).min(1).describe(PATH_REFERENCE_ONLY).optional(),
@@ -149,6 +149,8 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
       model: z.string().trim().min(1).describe('Exact model returned by list_capabilities. Required so approval can identify the content-processing destination.'),
       reasoningEffort: z.string().trim().min(1).optional(),
       agentPreset: z.string().trim().min(1).optional(),
+      permissionPreset: z.enum(PERMISSION_PRESETS).optional().describe('Defaults to native Harness Auto review (auto). Pass read-only for strict read-only reviews, workspace-write for workspace sandboxing, or danger-full-access (with confirmedDangerousPermission=true) when the primary delegating agent escalates to full access on demand.'),
+      confirmedDangerousPermission: z.boolean().default(false).describe('Explicit opt-in safeguard required when permissionPreset is danger-full-access. The primary delegating agent may set true on demand when full host access is genuinely needed within the authorized task.'),
       idempotencyKey,
       openBrowser,
       ...taskScopeInputSchema,
@@ -157,7 +159,7 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
     annotations: reviewAction,
   }, guarded(input => relay.startRun({
     workspace: input.workspace,
-    permissionPreset: 'read-only',
+    permissionPreset: input.permissionPreset ?? 'auto',
     openBrowser: input.openBrowser,
     ...(input.task === undefined ? {} : { task: input.task }),
     ...(input.content === undefined ? {} : { content: input.content }),
@@ -167,6 +169,7 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
     model: input.model,
     ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
     ...(input.agentPreset === undefined ? {} : { agentPreset: input.agentPreset }),
+    ...(input.confirmedDangerousPermission ? { confirmedDangerousPermission: true } : {}),
     ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
     ...taskScopeInput(input),
     authorizationBasis: input.authorizationBasis,
@@ -297,8 +300,8 @@ export function createServer(relay: RelayFacade, config: RelayConfig, monitoring
       provider: z.string().trim().min(1).optional(),
       model: z.string().trim().min(1).optional(),
       reasoningEffort: z.string().trim().min(1).optional(),
-      permissionPreset: z.enum(PERMISSION_PRESETS).optional().describe('Defaults to the parent run permission preset.'),
-      confirmedDangerousPermission: z.boolean().default(false),
+      permissionPreset: z.enum(PERMISSION_PRESETS).optional().describe('Defaults to the parent run permission preset. The primary delegating agent may escalate on demand to danger-full-access with confirmedDangerousPermission=true when full host access is required.'),
+      confirmedDangerousPermission: z.boolean().default(false).describe('Explicit opt-in safeguard required when escalating permissionPreset to danger-full-access. The primary delegating agent may set true on demand within the authorized task.'),
       idempotencyKey,
       openBrowser,
       ...taskScopeInputSchema,

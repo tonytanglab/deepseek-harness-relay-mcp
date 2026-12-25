@@ -251,7 +251,7 @@ export class RelayFacade {
     }
     if (prepared.replayed && operation.state !== 'prepared') throw this.journal.unknown(operation, 'The original operation has no recoverable run snapshot')
     if (permissionPreset === 'auto' && !this.permissionGateway.availablePresets().includes('auto')) {
-      const message = 'Harness Auto review is unavailable. Enable Auto review in the active Harness profile before starting this write run.'
+      const message = 'Harness Auto review is unavailable. Enable Auto review in the active Harness profile, or explicitly pass permissionPreset (for example read-only, workspace-write, or danger-full-access with confirmedDangerousPermission=true).'
       await this.journal.transition(operation, 'failed', { error: message })
       throw new RelayError('PERMISSION_UNAVAILABLE', message, false, { operationId: operation.operationId })
     }

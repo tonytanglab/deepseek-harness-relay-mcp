@@ -39,7 +39,7 @@ test('task manifest exposes only authorized locations and scope without reading 
     ])
     assert.equal(manifest.schemaVersion, 3)
     assert.equal(manifest.sourceTransferPolicy, 'path-reference-only')
-    assert.equal(manifest.permissionMode, 'read-only')
+    assert.equal(manifest.permissionMode, 'auto')
     assert.deepEqual(manifest.reviewTargets, ['src'])
     assert.deepEqual(manifest.contextReadScope, ['.'])
     assert.deepEqual(manifest.excludedPaths, ['dist'])
@@ -76,7 +76,30 @@ test('write authorization keeps the same path-reference-only contract and requir
       '--permission-mode', 'workspace-write',
     ])
     assert.notEqual(missingWriteLocation.status, 0)
-    assert.match(missingWriteLocation.stderr, /require at least one --write-path/u)
+    assert.match(missingWriteLocation.stderr, /workspace-write mode requires at least one --write-path/u)
+
+    const readOnlyWithWrite = runManifest([
+      workspace,
+      '--path', 'src',
+      '--context-path', 'src',
+      '--write-path', 'src',
+      '--scope', '只读模式不得包含写入路径',
+      '--permission-mode', 'read-only',
+    ])
+    assert.notEqual(readOnlyWithWrite.status, 0)
+    assert.match(readOnlyWithWrite.stderr, /--write-path is forbidden in read-only mode/u)
+
+    const fullAccessNoWrite = runManifest([
+      workspace,
+      '--path', 'src',
+      '--context-path', 'src',
+      '--scope', '按需提权为全权限且不强制指定写入路径',
+      '--permission-mode', 'danger-full-access',
+    ])
+    assert.equal(fullAccessNoWrite.status, 0, fullAccessNoWrite.stderr)
+    const fullAccessManifest = JSON.parse(fullAccessNoWrite.stdout) as { permissionMode: string; writeScope: string[] }
+    assert.equal(fullAccessManifest.permissionMode, 'danger-full-access')
+    assert.deepEqual(fullAccessManifest.writeScope, [])
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }

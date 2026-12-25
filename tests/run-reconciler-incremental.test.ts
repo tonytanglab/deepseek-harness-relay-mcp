@@ -28,7 +28,7 @@ test('pulls only new history from the highest loaded seq after the first refresh
   const fixture = createFixture()
   const relay = relayOf(join(stateDirectory, 'state.json'), fixture)
 
-  const started = await relay.startRun({ workspace, task: 'review' })
+  const started = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   assert.equal(started.status, 'running')
 
   fixture.grow(250, { terminal: false })
@@ -51,7 +51,7 @@ test('steady-state refreshes never replay the backlog and preserve dedup', async
   const stateDirectory = await tempDirectory()
   const fixture = createFixture()
   const relay = relayOf(join(stateDirectory, 'state.json'), fixture)
-  const started = await relay.startRun({ workspace, task: 'review' })
+  const started = await relay.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   fixture.grow(120, { terminal: false })
 
   const runs = await relay.listRuns()
@@ -74,7 +74,7 @@ test('after a restart the first refresh resumes from the persisted checkpoint', 
   const stateFile = join(stateDirectory, 'state.json')
   const fixture = createFixture()
   const first = relayOf(stateFile, fixture)
-  const started = await first.startRun({ workspace, task: 'review' })
+  const started = await first.startRun({ workspace, task: 'review', permissionPreset: 'read-only' })
   fixture.grow(50, { terminal: false })
   await first.getRun(started.runId)
 

@@ -127,7 +127,7 @@ test('exposes setup and monitoring Facades as read-only MCP tools', async () => 
       },
     })
     assert.equal(dispatched[0]?.sessionMode, 'latest-idle')
-    assert.equal(dispatched[0]?.permissionPreset, 'read-only')
+    assert.equal(dispatched[0]?.permissionPreset, 'auto')
     assert.deepEqual(dispatched[0]?.reviewTargets, ['docs/plan.md'])
     assert.deepEqual(dispatched[0]?.contextReadScope, ['.'])
     assert.deepEqual(dispatched[0]?.excludedPaths, ['secrets'])
@@ -135,14 +135,43 @@ test('exposes setup and monitoring Facades as read-only MCP tools', async () => 
     assert.equal(dispatched[0]?.model, 'k3')
     assert.equal(dispatched[0]?.authorizationBasis, 'explicit-user-request')
 
+    await client.callTool({
+      name: 'start_review',
+      arguments: {
+        workspace: 'D:\\work\\demo', task: 'strict review',
+        provider: 'kimi-coding', model: 'k3',
+        permissionPreset: 'read-only',
+        authorizationBasis: 'explicit-user-request',
+      },
+    })
+    assert.equal(dispatched[1]?.permissionPreset, 'read-only')
+
+    await client.callTool({
+      name: 'start_review',
+      arguments: {
+        workspace: 'D:\\work\\demo', task: 'escalated review',
+        provider: 'kimi-coding', model: 'k3',
+        permissionPreset: 'danger-full-access',
+        confirmedDangerousPermission: true,
+        authorizationBasis: 'explicit-user-request',
+      },
+    })
+    assert.equal(dispatched[2]?.permissionPreset, 'danger-full-access')
+    assert.equal(dispatched[2]?.confirmedDangerousPermission, true)
+
     const waitRun = tools.tools.find(item => item.name === 'wait_run')
     const startRun = tools.tools.find(item => item.name === 'start_run')
     const startReview = tools.tools.find(item => item.name === 'start_review')
+    const replyRun = tools.tools.find(item => item.name === 'reply_run')
     const openRun = tools.tools.find(item => item.name === 'open_run')
     assert.match(waitRun?.description ?? '', /A timeout is a slice, not completion/)
     assert.match(waitRun?.description ?? '', /MUST call wait_run again immediately/)
     assert.match(waitRun?.description ?? '', /never poll through a temporary Node, PowerShell, Python, or shell client/)
     assert.match(startReview?.description ?? '', /MUST read assistantText/)
+    assert.match(startReview?.description ?? '', /defaulting to native Harness Auto review \(auto\)/)
+    assert.match(startReview?.description ?? '', /primary delegating agent escalates to full access on demand/)
+    assert.match(startRun?.description ?? '', /defaulting to native Harness Auto review: auto/)
+    assert.match(startRun?.description ?? '', /primary delegating agent may escalate on demand/)
     assert.match(startRun?.description ?? '', /path-reference-only/)
     assert.match(startReview?.description ?? '', /Never embed source text/)
     assert.match(startReview?.description ?? '', /task instructions, not enforced per-path filesystem isolation/)
@@ -152,9 +181,15 @@ test('exposes setup and monitoring Facades as read-only MCP tools', async () => 
     assert.match(openRun?.description ?? '', /only when the user explicitly asks/)
     const startRunProperties = startRun?.inputSchema.properties as Record<string, { description?: string }> | undefined
     const startReviewProperties = startReview?.inputSchema.properties as Record<string, { description?: string }> | undefined
+    const replyRunProperties = replyRun?.inputSchema.properties as Record<string, { description?: string }> | undefined
     const startReviewRequired = startReview?.inputSchema.required as string[] | undefined
     assert.match(startRunProperties?.openBrowser?.description ?? '', /Keep false unless the user explicitly asks/)
     assert.match(startReviewProperties?.openBrowser?.description ?? '', /Keep false unless the user explicitly asks/)
+    assert.notEqual(startReviewProperties?.permissionPreset, undefined)
+    assert.notEqual(startReviewProperties?.confirmedDangerousPermission, undefined)
+    assert.match(startRunProperties?.permissionPreset?.description ?? '', /Defaults to native Harness Auto review \(auto\)/)
+    assert.match(startReviewProperties?.permissionPreset?.description ?? '', /Defaults to native Harness Auto review \(auto\)/)
+    assert.match(replyRunProperties?.permissionPreset?.description ?? '', /primary delegating agent may escalate on demand to danger-full-access/)
     assert.deepEqual(startReviewRequired?.filter(name => ['provider', 'model', 'authorizationBasis'].includes(name)).sort(), ['authorizationBasis', 'model', 'provider'])
     assert.match(startReviewProperties?.authorizationBasis?.description ?? '', /current explicit request is sufficient authorization/)
     assert.match(startReviewProperties?.authorizationBasis?.description ?? '', /do not ask the user to repeat authorization/)

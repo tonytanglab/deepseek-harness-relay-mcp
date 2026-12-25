@@ -47,7 +47,7 @@ test('the same idempotency key is isolated between stable client principals', as
     DSH_RELAY_ALLOWED_WORKSPACE_ROOTS: workspace,
     DSH_RELAY_STATE_FILE: stateFile,
   }), fakeFetch)
-  const request = { workspace, task: 'review principal isolation', sessionMode: 'fresh' as const, idempotencyKey: 'shared-key' }
+  const request = { workspace, task: 'review principal isolation', sessionMode: 'fresh' as const, permissionPreset: 'read-only' as const, idempotencyKey: 'shared-key' }
 
   const codex = await relay.startRun(request, 'codex:user')
   const cursor = await relay.startRun(request, 'cursor:project')

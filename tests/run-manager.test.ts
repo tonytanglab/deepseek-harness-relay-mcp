@@ -62,6 +62,7 @@ test('selects the model, enforces read-only, then submits the task', async () =>
     provider: 'kimi-coding',
     model: 'k3',
     reasoningEffort: 'max',
+    permissionPreset: 'read-only',
   })
   const selectionIndex = calls.findIndex(call => call.method === 'session.selectModel')
   const prompts = calls.filter(call => call.method === 'session.prompt')
@@ -141,4 +142,81 @@ test('defaults writes to native Auto review and restores the permission after co
   const saved = await new RelayStateStore(config.stateFile).load()
   assert.equal(saved?.permissionLeases[0]?.grantedPermission, 'auto')
   assert.equal(saved?.permissionLeases[0]?.state, 'released')
+})
+
+test('defaults startRun without writeScope to native Auto review and supports on-demand danger-full-access escalation via replyRun', async () => {
+  const workspace = fileURLToPath(new URL('../', import.meta.url))
+  const config = resolveConfig({
+    DSH_RELAY_HOST_URL: 'http://127.0.0.1:3080/',
+    DSH_RELAY_STATE_FILE: join(tmpdir(), `dsh-relay-${randomUUID()}.json`),
+  })
+  const session = { preset: 'read-only' }
+  const permissionSelections: string[] = []
+  const permissionGateway = new PermissionGatewayFacade(new InProcessPermissionProvider(
+    () => session,
+    {
+      names: ['read-only', 'workspace-write', 'danger-full-access', 'auto'],
+      current: value => value.preset,
+      set(value, preset) {
+        permissionSelections.push(preset)
+        value.preset = preset
+      },
+    },
+  ))
+  let turn = 0
+  let sessionCreated = false
+  const events: Array<{ event: Record<string, unknown> }> = []
+  const fakeFetch: typeof fetch = async (_input, init) => {
+    const { rpcId, method } = JSON.parse(String(init?.body)) as { rpcId: string; method: string }
+    let value: unknown
+    switch (method) {
+      case 'host.describe': value = {}; break
+      case 'workspace.list': value = { items: [{ workspaceId: 'workspace-1', path: workspace, sessionIds: sessionCreated ? ['session-1'] : [] }] }; break
+      case 'session.create': sessionCreated = true; value = { sessionId: 'session-1', agentPreset: 'standard' }; break
+      case 'session.prompt': {
+        turn += 1
+        assert.equal(session.preset, turn === 1 ? 'auto' : 'danger-full-access')
+        const baseSeq = (turn - 1) * 3
+        events.push(
+          { event: { type: 'user/message', seq: baseSeq + 1, time: baseSeq + 1, data: { id: `message-${turn}`, source: { kind: 'user', rpcId } } } },
+          { event: { type: 'assistant/message', seq: baseSeq + 2, time: baseSeq + 2, data: { message: { content: `done-${turn}` } } } },
+          { event: { type: 'turn/end', seq: baseSeq + 3, time: baseSeq + 3, data: { reason: { kind: 'completed' } } } },
+        )
+        value = { accepted: true, messageId: `message-${turn}` }
+        break
+      }
+      case 'session.history':
+        value = { hasMore: false, events }
+        break
+      case 'session.list': value = { items: [{ sessionId: 'session-1', running: false }] }; break
+      default: throw new Error(`unexpected method: ${method}`)
+    }
+    return new Response(JSON.stringify({ rpcId, result: { ok: true, value } }))
+  }
+  const relay = new RelayFacade(config, fakeFetch, undefined, { permissionGateway })
+  const firstRun = await relay.startRun({
+    workspace,
+    task: 'inspect without writeScope',
+  })
+  assert.equal(firstRun.permissionPreset, 'auto')
+  assert.equal(firstRun.status, 'succeeded')
+
+  await assert.rejects(
+    relay.replyRun(firstRun.runId, { task: 'escalate', permissionPreset: 'danger-full-access' }),
+    /confirmedDangerousPermission=true/,
+  )
+
+  const escalated = await relay.replyRun(firstRun.runId, {
+    task: 'escalate to full access',
+    permissionPreset: 'danger-full-access',
+    confirmedDangerousPermission: true,
+  })
+  assert.equal(escalated.permissionPreset, 'danger-full-access')
+  assert.equal(escalated.status, 'succeeded')
+  assert.deepEqual(permissionSelections, ['auto', 'read-only', 'danger-full-access', 'read-only'])
+  const saved = await new RelayStateStore(config.stateFile).load()
+  assert.deepEqual(saved?.permissionLeases.map(lease => [lease.grantedPermission, lease.state]), [
+    ['auto', 'released'],
+    ['danger-full-access', 'released'],
+  ])
 })

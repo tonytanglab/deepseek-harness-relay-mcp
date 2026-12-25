@@ -51,7 +51,7 @@ test('MCP wait surfaces a suspended native approval, responds once, resumes the 
   await server.connect(b)
   await client.connect(a)
   try {
-    const started = await relay.startRun({ workspace, task: 'bounded review' })
+    const started = await relay.startRun({ workspace, task: 'bounded review', permissionPreset: 'read-only' })
     events.push({ type: 'tool/call', seq: 2, time: Date.now(), data: { callId: 'call-1', name: 'read_file', arguments: '{"path":"src/example.ts"}' } })
     const pending = interactions.approval({ agent: { id: 'agent-1', session: { id: 'session-1' }, ctx: { effect(install) { return install() } } }, toolName: 'read_file', callId: 'call-1', reason: 'Read a requested file' }, async () => 'unavailable')
     config.runStallMs = 0

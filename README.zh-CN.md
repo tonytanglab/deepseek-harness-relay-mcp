@@ -57,7 +57,7 @@ Harness Relay MCP 是独立的第三方项目，并非由 DeepSeek AI 开发、�
 - 使用 Harness 原生会话和持久事件，不解析 CLI 输出。
 - 完整异步生命周期：启动、查询、等待、纠偏、回复、取消和重新打开。
 - 在首条任务提示词前选择 Provider、模型、推理强度、Agent preset 和原生权限。
-- 委派写入任务时默认使用 Harness 原生自动审查，也支持显式指定 `read-only`、`workspace-write`、`danger-full-access`。
+- `start_run` 与 `start_review` 默认使用 Harness 原生自动审查（`auto`），也支持显式指定 `read-only`、`workspace-write`，以及由主分配方按需提权至 `danger-full-access`（携带 `confirmedDangerousPermission: true`）。
 - 支持有序文本和内联图片提示词，并对 base64 和大小进行有界校验。
 - 持久保存运行标识，MCP Server 重启后可恢复监控。
 - 返回可直接打开指定会话的 Harness Web 链接。
@@ -365,9 +365,9 @@ running ── status/wait/steer/cancel ──> succeeded | incomplete | failed 
 | `model` | 与 `provider` 同时提供 | `list_capabilities` 返回的准确模型 ID。 |
 | `reasoningEffort` | 否 | 适配器支持的强度，例如 `low`、`high` 或 `max`。 |
 | `agentPreset` | 否 | Harness Agent preset，只能在创建新会话时选择。 |
-| `writeScope` | 自动审查时必需 | 结构化任务范围中的授权写入路径。 |
-| `permissionPreset` | 否 | `writeScope` 声明写入路径时默认使用 `auto`，其余调用默认使用 `read-only`。 |
-| `confirmedDangerousPermission` | `danger-full-access` 时必需 | 必须显式设为 `true`。 |
+| `writeScope` | 可选（`workspace-write` 结构化范围必需） | 结构化任务范围中的授权写入路径；`read-only` 下禁止填写，`auto` 与 `danger-full-access` 下可选。 |
+| `permissionPreset` | 否 | `start_run` 与 `start_review` 均默认使用 `auto`；严格只读时显式传 `read-only`，需要工作区沙箱时显式传 `workspace-write`。 |
+| `confirmedDangerousPermission` | `danger-full-access` 时必需 | 保留作为防误触显式标记，须设为 `true`；主分配方（调用方 Agent）在授权任务确实需要完整主机权限时可按需自主开启。 |
 | `idempotencyKey` | 建议提供 | 调用方稳定键；相同请求重试时返回原操作，不会重复提交。 |
 | `openBrowser` | 否 | 默认保持 `false`；仅当用户明确要求打开原生会话 URL 时设为 `true`。 |
 
@@ -396,12 +396,12 @@ running ── status/wait/steer/cancel ──> succeeded | incomplete | failed 
 
 | Preset | 适用场景 |
 | --- | --- |
-| `read-only` | 审查、诊断、研究、比较和规划；任务参数只传位置与范围。 |
-| `auto` | 委派写入任务时的默认预设。Harness 审查受支持的工具调用，通过审查的工具以完整主机权限执行。 |
+| `auto` | `start_run` 与 `start_review` 的默认预设（无论是否提供 `writeScope`）。Harness 审查受支持的工具调用，通过审查的工具以完整主机权限执行。 |
+| `read-only` | 需要严格只读时显式选择，用于审查、诊断、研究、比较和规划；任务参数只传位置与范围。 |
 | `workspace-write` | 需要在 Harness 工作区沙箱内执行时显式选择。 |
-| `danger-full-access` | Harness 完全访问；仅在调用方明确授权时使用。 |
+| `danger-full-access` | Harness 完全访问。保留 `confirmedDangerousPermission: true` 作为防误触标记；主分配方（调用方 Agent）在授权任务确实需要完整主机权限时可按需自主提权。 |
 
-在目标 Harness profile 的「插件」页启用内置「自动审查」，并用 `list_capabilities.permissionPresets` 确认已列出 `auto`。该能力不可用时，Relay 会在创建会话前拒绝运行。`reply_run` 默认继承上一轮的权限预设。
+在目标 Harness profile 的「插件」页启用内置「自动审查」，并用 `list_capabilities.permissionPresets` 确认已列出 `auto`。该能力不可用时，Relay 会在创建会话前拒绝默认 `auto` 运行，并提示启用自动审查或显式传入 `permissionPreset`。`reply_run` 默认继承上一轮的权限预设。
 
 在 embedded 模式下，DSH Relay 会在需要时激活目标 Session，直接调用原生权限服务，并在提交首条任务提示词前确认最终 preset。提示词中的文字声明不会被当作权限边界；权限 preset 也不会放宽仅位置/范围的任务传递契约。
 
@@ -424,7 +424,7 @@ running ── status/wait/steer/cancel ──> succeeded | incomplete | failed 
 | `stop_service` | 只移除 Relay 附加状态，不停止 Harness。 |
 | `list_capabilities` | 列出 Provider/模型/推理强度、Agent preset 和原生权限模式。 |
 | `start_run` | 创建或复用会话并提交受跟踪任务。 |
-| `start_review` | 固定使用 Harness 原生 `read-only` 权限提交审查任务，并区分审核目标与支持材料读取范围。 |
+| `start_review` | 提交审查任务，默认使用 Harness 原生 `auto` 自动审查（严格只读时显式传 `permissionPreset: "read-only"`，按需提权时传 `danger-full-access` 与 `confirmedDangerousPermission: true`），并区分审核目标与支持材料读取范围。 |
 | `steer_run` | 向活动运行插入纠偏指令。 |
 | `get_run` | 读取并对账运行；推荐使用的运行状态入口。 |
 | `get_run_summary` | 将运行投影为稳定的状态、模型、权限、耗时和下一步字段。 |
@@ -517,7 +517,7 @@ http://127.0.0.1:3080/?sessionId=<session-id>
 
 - Harness Relay MCP 不读取或存储 Harness 凭据。
 - 现有 Harness Host 仍然是模型、权限、会话、附件和任务执行的权威来源。
-- 默认权限 preset 为 `read-only`。
+- `start_run` 与 `start_review` 默认权限 preset 为 Harness 原生自动审查（`auto`）；需要严格只读时可显式传入 `read-only`。主分配方（调用方 Agent）在任务确实需要完整主机权限时，可按需通过 `danger-full-access` + `confirmedDangerousPermission: true` 自主提权；涉及重大破坏性、不可逆、凭据敏感或越界外部操作仍须经用户明确确认。
 - 未配置显式 roots 时，以 Harness 工作区注册表作为路由授权真源；配置 roots 后仍执行更严格的本地边界。
 - `stop_service` 不会停止 Harness，也不会删除会话。
 - Harness 输出属于证据；最终复核和高风险决策仍由调用方 Agent 负责。

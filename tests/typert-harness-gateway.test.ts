@@ -115,7 +115,7 @@ test('Typert adapter surfaces the legacy catalog failure without repeating disco
   assert.deepEqual(calls, ['models.catalog', 'session.modelCatalog'])
 })
 
-test('Typert adapter maps Session follow/page history and current projections', async () => {
+test('Typert adapter maps Session follow/events history and current projections', async () => {
   const typert = new RecordingTypertGateway()
   const gateway = createTypertHarnessGateway(typert, permissions(), peer)
 
@@ -127,7 +127,7 @@ test('Typert adapter maps Session follow/page history and current projections', 
   assert.equal(previous.events[0]?.event.seq, 4)
   assert.deepEqual(typert.invokeCalls.at(-1), {
     namespace: 'session',
-    method: 'page',
+    method: 'events',
     peer,
     args: {
       request: {
@@ -138,6 +138,98 @@ test('Typert adapter maps Session follow/page history and current projections', 
       },
     },
   })
+})
+
+test('Typert adapter falls back to session.page only when the Host lacks session/events', async () => {
+  const calls: string[] = []
+  let failure: { code: string; details?: Record<string, unknown> } = {
+    code: 'gateway/invocation-unavailable',
+    details: { endpoint: 'session/events' },
+  }
+  const gateway = createTypertHarnessGateway({
+    async invoke(request) {
+      assert.equal(request.peer, peer)
+      calls.push(`${request.namespace}.${request.method}`)
+      if (request.namespace === 'session' && request.method === 'events') {
+        throw Object.assign(new Error('history error'), failure)
+      }
+      if (request.namespace === 'session' && request.method === 'page') {
+        return { records: [{ type: 'event', event: event(4) }], hasMore: false }
+      }
+      throw new Error(`unexpected invocation ${request.namespace}.${request.method}`)
+    },
+    async stream() {
+      return values({
+        type: 'snapshot',
+        cursor: 8,
+        records: [{ type: 'event', event: event(8) }],
+        hasMore: true,
+        projections: { asOfSeq: 8, values: {} },
+      })
+    },
+  }, permissions(), peer)
+
+  const fallbackResult = await gateway.readHistory({ sessionId: 'session-1', maxMessages: 100, beforeSeq: 8 })
+  assert.equal(fallbackResult.events[0]?.event.seq, 4)
+  assert.deepEqual(calls.splice(0), ['session.events', 'session.page'])
+
+  failure = { code: 'gateway/invocation-unavailable' }
+  await gateway.readHistory({ sessionId: 'session-1', maxMessages: 100, beforeSeq: 8 })
+  assert.deepEqual(calls.splice(0), ['session.events', 'session.page'])
+
+  for (const error of [
+    { code: 'gateway/invocation-unavailable', details: { endpoint: 'sessionQuery/observe' } },
+    { code: 'gateway/forbidden', details: { endpoint: 'session/events' } },
+    { code: 'gateway/internal', details: { endpoint: 'session/events' } },
+    { code: 'session/not-found', details: { endpoint: 'session/events' } },
+  ]) {
+    failure = error
+    await assert.rejects(gateway.readHistory({ sessionId: 'session-1', maxMessages: 100, beforeSeq: 8 }), { code: error.code })
+    assert.deepEqual(calls.splice(0), ['session.events'])
+  }
+})
+
+test('Typert adapter opens paths via desktopFiles.open and falls back to session.openWorkspacePath only when unavailable', async () => {
+  const calls: string[] = []
+  let failure: { code: string; details?: Record<string, unknown> } | undefined
+  const gateway = createTypertHarnessGateway({
+    async invoke(request) {
+      assert.equal(request.peer, peer)
+      assert.deepEqual(request.args, { request: { path: 'D:\\workspace\\file.ts' } })
+      calls.push(`${request.namespace}.${request.method}`)
+      if (request.namespace === 'desktopFiles' && request.method === 'open') {
+        if (failure !== undefined) throw Object.assign(new Error('open error'), failure)
+        return { opened: true }
+      }
+      if (request.namespace === 'session' && request.method === 'openWorkspacePath') {
+        return { opened: true }
+      }
+      throw new Error(`unexpected invocation ${request.namespace}.${request.method}`)
+    },
+    async stream() { throw new Error('unexpected stream') },
+  }, permissions(), peer)
+
+  await gateway.openPath('D:\\workspace\\file.ts')
+  assert.deepEqual(calls.splice(0), ['desktopFiles.open'])
+
+  failure = { code: 'gateway/invocation-unavailable', details: { endpoint: 'desktopFiles/open' } }
+  await gateway.openPath('D:\\workspace\\file.ts')
+  assert.deepEqual(calls.splice(0), ['desktopFiles.open', 'session.openWorkspacePath'])
+
+  failure = { code: 'gateway/invocation-unavailable' }
+  await gateway.openPath('D:\\workspace\\file.ts')
+  assert.deepEqual(calls.splice(0), ['desktopFiles.open', 'session.openWorkspacePath'])
+
+  for (const error of [
+    { code: 'gateway/invocation-unavailable', details: { endpoint: 'fs/resolve' } },
+    { code: 'gateway/forbidden', details: { endpoint: 'desktopFiles/open' } },
+    { code: 'gateway/internal', details: { endpoint: 'desktopFiles/open' } },
+    { code: 'gateway/bad-request', details: { endpoint: 'desktopFiles/open' } },
+  ]) {
+    failure = error
+    await assert.rejects(gateway.openPath('D:\\workspace\\file.ts'), { code: error.code })
+    assert.deepEqual(calls.splice(0), ['desktopFiles.open'])
+  }
 })
 
 test('Typert cancels a slow list history read without disposing its shared Peer', async () => {
@@ -270,7 +362,7 @@ class RecordingTypertGateway implements TypertGatewayPort {
         }],
       }
     }
-    if (request.namespace === 'session' && request.method === 'page') {
+    if (request.namespace === 'session' && request.method === 'events') {
       return { records: [{ type: 'event', event: event(4) }], hasMore: false }
     }
     if (request.namespace === 'session' && request.method === 'prompt') return { accepted: true }

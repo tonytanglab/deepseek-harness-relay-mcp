@@ -140,3 +140,15 @@ test('dual-mode Harness peers are versioned but optional for standalone installs
   assert.deepEqual(Object.keys(manifest.peerDependenciesMeta).sort(), peers.sort())
   for (const peer of peers) assert.equal(manifest.peerDependenciesMeta[peer]?.optional, true)
 })
+
+test('Harness peer ranges allow 0.2.1-alpha.5 through 0.4.x while excluding 0.5.0 prereleases', () => {
+  const expectedDshRange = '>=0.2.1-alpha.5 <0.5.0-0 || >=0.3.0-alpha.1 <0.4.0-0 || >=0.4.0-alpha.1 <0.5.0-0 || 0.2.2-rc.5 || 0.2.3-alpha.1 || 0.2.3-alpha.4'
+  for (const [peer, range] of Object.entries(manifest.peerDependencies)) {
+    if (peer.startsWith('@deepseek-ai/dsh-')) {
+      assert.equal(range, expectedDshRange, `${peer} must declare the verified Harness 0.2.x-0.4.x range`)
+      assert.doesNotMatch(range, /<0\.5\.0(?!-0)/u, `${peer} must exclude 0.5.0 prereleases`)
+    }
+  }
+  assert.equal(manifest.peerDependencies['@deepseek-ai/cordis'], '^4.0.2 || >=4.2.2-alpha.3 <5.0.0-0')
+  assert.equal(manifest.peerDependencies['@deepseek-ai/schemastery'], '^3.18.2 || >=3.20.2-alpha.3 <4.0.0-0')
+})

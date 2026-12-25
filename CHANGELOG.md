@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 0.2.22
+
+### 2026-12-25
+
+- 扩展 DeepSeek Harness 兼容声明，支持 `0.4.0-alpha.1`（覆盖 `0.2.1-alpha.5`、`0.2.2-rc.5`、`0.2.3-alpha.1`、`0.2.3-alpha.4` 及 `0.3.x`/`0.4.x` 范围，并排除 `0.5.0` 预发布版本），同步扩展 `@deepseek-ai/cordis` `4.2.x` 与 `@deepseek-ai/schemastery` `3.20.x` peer 范围。
+- 适配 Harness `0.4.0-alpha.1` 移除 `session/page` 的变更：`TypertHarnessGateway.readHistory` 优先调用 `session/events`，仅当宿主缺少该入口时回退到 `session/page`。
+- 适配路径打开入口变更：`TypertHarnessGateway.openPath` 优先调用 `desktopFiles/open`，仅当宿主缺少该入口时回退到 `session/openWorkspacePath`。
+
 ## 0.2.21
 
 ### 2026-12-17 17:08

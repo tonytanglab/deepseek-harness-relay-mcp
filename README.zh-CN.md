@@ -69,7 +69,7 @@ Harness Relay MCP 是独立的第三方项目，并非由 DeepSeek AI 开发、�
 
 - Node.js `^22.19` 或 `>=24`。
 - 内嵌模式使用绑定到 `127.0.0.1` 的 Harness Web 或 Desktop 宿主。Relay 0.2.20 已验证 Harness `0.2.2-rc.5`，并保留 `0.2.1-alpha.5` 的兼容声明。`0.2.3-alpha.1` 的 npm 包存在 Cordis 导出缺失，该版本的验证使用了对应标签的源码构建产物。`0.2.2-rc.5` 和 `0.2.3-alpha.1` 需要 Node.js `>=24.9.0`。
-- Harness `0.2.3-alpha.4` 和 `0.3.0-rc.3` 需要 Node.js `^24.22.3 || >=26.13.1`。Harness 从 `0.2.3-alpha.4` 起将模型目录迁移到 `models/catalog`。Relay 仅在宿主缺少该入口时回退到 `session/modelCatalog`。若 `doctor` 显示已连接但 `list_capabilities` 报旧入口不可用，请更新实际连接的宿主中的 Relay，待任务结束后重启该宿主，再用 `list_capabilities` 核对模型列表、默认模型和预设。 [Harness 0.3.0-rc.3 发布说明](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3)
+- Harness `0.2.3-alpha.4`、`0.3.0-rc.3` 和 `0.4.0-alpha.1`（`0.4.x`）需要 Node.js `^24.22.3 || >=26.13.1`。Harness 从 `0.2.3-alpha.4` 起将模型目录迁移到 `models/catalog`，并在 `0.4.0-alpha.1` 中移除 `session/page`，统一使用 `session/events`。Relay 仅在宿主缺少新入口时分别回退到 `session/modelCatalog`、`session/page` 以及 `session/openWorkspacePath`（优先使用 `desktopFiles/open`）。若 `doctor` 显示已连接但 `list_capabilities` 报旧入口不可用，请更新实际连接的宿主中的 Relay，待任务结束后重启该宿主，再用 `list_capabilities` 核对模型列表、默认模型和预设。 [Harness 0.3.0-rc.3 发布说明](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3)
 - 独立兼容模式要求已在本机回环 HTTP 地址运行的 DeepSeek Harness Web Host。
 - 目标工作区必须已在 Harness 中登记，或属于明确配置的允许根目录。
 

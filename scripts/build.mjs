@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -28,19 +28,19 @@ try {
   // a failure leaves the last good build untouched, then promote atomically.
   await mkdir(staging, { recursive: true })
   await Promise.all([
-    build({
+    buildAndWrite({
       ...common,
       entryPoints: [fileURLToPath(new URL('../src/index.ts', import.meta.url))],
       outfile: join(staging, 'dsh-relay.mjs'),
       banner: { js: '#!/usr/bin/env node' },
     }),
-    build({
+    buildAndWrite({
       ...common,
       entryPoints: [fileURLToPath(new URL('../src/proxy-index.ts', import.meta.url))],
       outfile: join(staging, 'dsh-relay-proxy.mjs'),
       banner: { js: '#!/usr/bin/env node' },
     }),
-    build({
+    buildAndWrite({
       ...common,
       entryPoints: [fileURLToPath(new URL('../src/harness-entry.ts', import.meta.url))],
       outfile: join(staging, 'dsh-relay-harness.mjs'),
@@ -49,7 +49,7 @@ try {
         '@deepseek-ai/schemastery',
       ],
     }),
-    build({
+    buildAndWrite({
       ...common,
       platform: 'browser',
       target: 'es2022',
@@ -77,6 +77,11 @@ try {
   }
 } finally {
   await rm(staging, { recursive: true, force: true })
+}
+
+async function buildAndWrite(options) {
+  const result = await build({ ...options, write: false })
+  await Promise.all(result.outputFiles.map(file => writeFile(file.path, file.contents)))
 }
 
 function run(command, args) {

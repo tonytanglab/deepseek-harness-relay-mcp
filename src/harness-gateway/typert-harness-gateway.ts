@@ -131,16 +131,25 @@ export class TypertHarnessGateway implements HarnessGatewayProvider {
     )
     if (snapshot.type !== 'snapshot') throw incompatibleFrame('session.follow', 'snapshot', snapshot)
 
-    const page = request.beforeSeq === undefined
-      ? snapshot
-      : await this.invoke<SessionPageValue>('session.page', 'session', 'page', {
-          request: {
-            address: { kind: 'session', sessionId: request.sessionId },
-            throughSeq: snapshot.cursor,
-            beforeSeq: request.beforeSeq,
-            maxMessages: request.maxMessages,
-          },
-        }, signal)
+    let page: SessionPageValue
+    if (request.beforeSeq === undefined) {
+      page = snapshot
+    } else {
+      const args = {
+        request: {
+          address: { kind: 'session', sessionId: request.sessionId },
+          throughSeq: snapshot.cursor,
+          beforeSeq: request.beforeSeq,
+          maxMessages: request.maxMessages,
+        },
+      }
+      try {
+        page = await this.invoke<SessionPageValue>('session.events', 'session', 'events', args, signal)
+      } catch (error: unknown) {
+        if (!isMissingEndpointError(error, 'session/events')) throw error
+        page = await this.invoke<SessionPageValue>('session.page', 'session', 'page', args, signal)
+      }
+    }
     return {
       events: page.records.map(record => ({ event: record.event })),
       hasMore: page.hasMore,
@@ -202,7 +211,13 @@ export class TypertHarnessGateway implements HarnessGatewayProvider {
   }
 
   async openPath(path: string): Promise<void> {
-    await this.invoke('session.openWorkspacePath', 'session', 'openWorkspacePath', { request: { path } })
+    const args = { request: { path } }
+    try {
+      await this.invoke('desktopFiles.open', 'desktopFiles', 'open', args)
+    } catch (error: unknown) {
+      if (!isMissingEndpointError(error, 'desktopFiles/open')) throw error
+      await this.invoke('session.openWorkspacePath', 'session', 'openWorkspacePath', args)
+    }
   }
 
   async listModels(): Promise<Record<string, unknown>> {
@@ -210,9 +225,7 @@ export class TypertHarnessGateway implements HarnessGatewayProvider {
       return await this.invoke('models.catalog', 'models', 'catalog', {})
     } catch (error: unknown) {
       // Older Hosts export the catalog from Session. Nested gateway failures can share the same code.
-      if (!(error instanceof HostRpcError) || error.code !== 'gateway/invocation-unavailable') throw error
-      const endpoint = isRecord(error.details) ? error.details.endpoint : undefined
-      if (endpoint !== undefined && endpoint !== 'models/catalog') throw error
+      if (!isMissingEndpointError(error, 'models/catalog')) throw error
       return this.invoke('session.modelCatalog', 'session', 'modelCatalog', {})
     }
   }
@@ -281,6 +294,12 @@ function incompatibleFrame(operation: string, expected: string, frame: unknown):
     'HOST_API_INCOMPATIBLE',
     false,
   )
+}
+
+function isMissingEndpointError(error: unknown, expectedEndpoint: string): boolean {
+  if (!(error instanceof HostRpcError) || error.code !== 'gateway/invocation-unavailable') return false
+  const endpoint = isRecord(error.details) ? error.details.endpoint : undefined
+  return endpoint === undefined || endpoint === expectedEndpoint
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
